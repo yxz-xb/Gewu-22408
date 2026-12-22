@@ -1,0 +1,73 @@
+<!-- pages/login/login.wxml -->
+<view class="login-page">
+  <view class="glow glow-a"></view>
+  <view class="glow glow-b"></view>
+
+  <!-- 顶部：品牌与价值主张 -->
+  <view class="hero">
+    <view class="hero-top">
+      <view class="brand">
+        <view class="brand-seal">格</view>
+        <view class="brand-text">
+          <view class="brand-name">格物 <text class="brand-num">22408</text></view>
+          <view class="brand-sub">计算机考研 · 全科学习工作台</view>
+        </view>
+      </view>
+      <view class="hero-pill">2028 考研</view>
+    </view>
+
+    <view class="hero-kicker">GEWU · 22408</view>
+    <view class="hero-title">
+      <view class="hero-line">把 22408 的每一步，</view>
+      <view class="hero-line">都走成<text class="hero-accent">捷径</text>。</view>
+    </view>
+    <view class="hero-desc">政治、英语二、数学二、408，从择校到模考，从错因分析到 AI 讲解，一站完成。</view>
+
+    <view class="hero-tags">
+      <view class="hero-tag"><view class="tag-dot"></view>82 所院校</view>
+      <view class="hero-tag"><view class="tag-dot"></view>71 套真题</view>
+      <view class="hero-tag"><view class="tag-dot"></view>AI 错题复盘</view>
+    </view>
+
+    <!-- 今日计划预览 -->
+    <view class="preview">
+      <view class="preview-head">
+        <text class="preview-kicker">今日计划</text>
+        <text class="preview-count">已完成 2 / 3</text>
+      </view>
+      <view class="preview-row">
+        <view class="check done"></view>
+        <text class="preview-text">高数 · 极限计算七大方法</text>
+      </view>
+      <view class="preview-row">
+        <view class="check done"></view>
+        <text class="preview-text">2026 英语二阅读精析</text>
+      </view>
+      <view class="preview-row">
+        <view class="check"></view>
+        <text class="preview-text">操作系统 · PV 操作专项</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 底部：登录面板贴近屏幕下方 -->
+  <view class="login-sheet">
+    <view class="sheet-handle"></view>
+    <view class="sheet-title">开始你的备考</view>
+    <view class="sheet-sub">授权微信头像，一键登录并同步学习记录</view>
+
+    <button
+      class="btn-wechat"
+      open-type="chooseAvatar"
+      bindchooseavatar="onChooseAvatar"
+      disabled="{{ loading }}"
+      hover-class="btn-press"
+    >
+      <image class="wechat-img" src="/assets/icons/icon-wechat-white.png" />
+      <text class="btn-text">{{ loading ? '正在登录…' : '微信头像一键登录' }}</text>
+    </button>
+
+    <view class="sheet-tip">点击后将使用你的微信头像与昵称完成授权登录</view>
+    <view class="skip-login" bindtap="wxLogin" wx:if="{{ !loading }}">暂不选择头像，直接登录</view>
+  </view>
+</view>

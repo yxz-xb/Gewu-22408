@@ -1,0 +1,61 @@
+<!-- pages/schools/schools.wxml -->
+<view class="page">
+  <view class="page-head">
+    <view class="kicker">SCHOOLS</view>
+    <view class="page-title">院校库</view>
+    <view class="page-sub">共 {{ total }} 所 22408 院校，按层次筛选；点开可看近年复试线、单科线与院校特色。</view>
+  </view>
+
+  <view class="search-bar">
+    <image class="search-ico-img" src="/assets/icons/icon-search.png" />
+    <input class="search-input" placeholder="搜索院校 / 地区" value="{{ keyword }}" bindinput="onSearch" confirm-type="search" />
+  </view>
+
+  <view class="chips filter-chips">
+    <view class="chip {{ level === item.id ? 'active' : '' }}" wx:for="{{ levels }}" wx:key="id" data-id="{{ item.id }}" bindtap="pickLevel">{{ item.label }}</view>
+  </view>
+
+  <view class="empty-state" wx:if="{{ loading }}">正在加载院校数据…</view>
+  <view class="empty-state" wx:elif="{{ filtered.length === 0 }}">
+    <image class="empty-img" src="/assets/icons/icon-empty.png" />
+    <view class="empty-title">没有匹配的院校</view>
+    换个关键词或层次筛选试试
+  </view>
+  <block wx:else>
+    <view class="count-line">当前显示 {{ filtered.length }} 所</view>
+    <view class="card school-card" wx:for="{{ filtered }}" wx:key="id" data-id="{{ item.id }}" bindtap="toggleExpand">
+      <view class="school-top">
+        <view class="school-name-wrap">
+          <view class="school-name">{{ item.name }}</view>
+          <view class="school-loc">{{ item.province }} · {{ item.city }} · {{ item.program || '计算机技术' }}</view>
+        </view>
+        <view class="school-badges">
+          <text class="badge {{ item.levelClass }}">{{ item.level }}</text>
+          <text class="badge {{ item.tierClass }}">{{ item.tier }}</text>
+        </view>
+      </view>
+
+      <view class="school-scores">
+        <view class="ss"><b class="primary-text">{{ item.score2026Text }}</b><span>2026 复试线</span></view>
+        <view class="ss"><b>{{ item.score2025Text }}</b><span>2025 复试线</span></view>
+        <view class="ss"><b>{{ item.enrollText }}</b><span>招生人数</span></view>
+        <view class="ss"><b>{{ item.ratioText }}</b><span>复录比</span></view>
+      </view>
+
+      <view class="school-tags" wx:if="{{ item.tagsShort.length }}">
+        <text class="tag" wx:for="{{ item.tagsShort }}" wx:for-item="t" wx:key="*this">{{ t }}</text>
+      </view>
+
+      <view class="school-more" wx:if="{{ expandedId === item.id }}">
+        <view class="school-single" wx:if="{{ item.singleText }}">单科线（政 / 英 / 数 / 专业课）：{{ item.singleText }}</view>
+        <view class="school-intro" wx:if="{{ item.intro }}">{{ item.intro }}</view>
+        <view class="school-feature" wx:for="{{ item.featureList }}" wx:for-item="f" wx:key="*this">· {{ f }}</view>
+      </view>
+
+      <view class="school-foot">
+        <text class="school-expand">{{ expandedId === item.id ? '收起详情' : '查看详情' }}</text>
+        <text class="school-go">{{ expandedId === item.id ? '收起' : '展开' }} ›</text>
+      </view>
+    </view>
+  </block>
+</view>

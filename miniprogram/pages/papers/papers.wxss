@@ -1,0 +1,18 @@
+/* pages/papers/papers.wxss */
+.filter-chips { margin: 20rpx 24rpx 0; }
+.paper { margin-top: 18rpx; }
+.paper-top { display: flex; align-items: flex-start; gap: 16rpx; }
+.paper-year {
+  flex: none; min-width: 88rpx; height: 56rpx; line-height: 56rpx; text-align: center;
+  border-radius: 16rpx; background: #1b2d28; color: #f3ecdd;
+  font-family: Georgia, serif; font-weight: 800; font-size: 26rpx;
+}
+.paper-title { flex: 1; font-size: 28rpx; font-weight: 700; color: #1b2926; line-height: 1.55; }
+.paper-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; margin-top: 18rpx; }
+.paper-meta-text { font-size: 22rpx; color: #8c958c; }
+.paper-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 20rpx; padding-top: 18rpx; border-top: 1rpx dashed #ebe3d3;
+}
+.paper-state { font-size: 22rpx; color: #8c958c; }
+.paper-go { font-size: 24rpx; font-weight: 700; color: #c9502c; }

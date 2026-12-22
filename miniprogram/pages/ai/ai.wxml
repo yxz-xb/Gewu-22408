@@ -1,0 +1,52 @@
+<!-- pages/ai/ai.wxml -->
+<view class="ai-page">
+  <view class="ai-head">
+    <view>
+      <view class="kicker">AI TUTOR</view>
+      <view class="ai-title">格物 AI 助教</view>
+    </view>
+    <view class="ai-badge">结合你的学习数据</view>
+  </view>
+
+  <scroll-view class="chat-scroll" scroll-y scroll-into-view="{{ scrollInto }}" scroll-with-animation>
+    <view class="empty-state" wx:if="{{ messages.length === 0 }}">
+      <image class="empty-img" src="/assets/icons/icon-empty.png" />
+      <view class="empty-title">有什么可以帮你？</view>
+      我可以结合你的错题、正确率与学习进度来答疑
+    </view>
+
+    <view
+      class="msg-row {{ item.role === 'user' ? 'user' : 'bot' }}"
+      wx:for="{{ messages }}"
+      wx:key="idx"
+      id="msg-{{ item.idx }}"
+    >
+      <view class="msg-avatar {{ item.role === 'user' ? 'user' : 'bot' }}">{{ item.role === 'user' ? '我' : '格' }}</view>
+      <view class="msg-bubble">{{ item.content }}</view>
+    </view>
+
+    <view class="msg-row bot" wx:if="{{ loading }}">
+      <view class="msg-avatar bot">格</view>
+      <view class="msg-bubble typing">AI 正在思考…</view>
+    </view>
+  </scroll-view>
+
+  <view class="ai-bottom">
+    <scroll-view class="suggest-scroll" scroll-x>
+      <view class="suggest-row">
+        <view class="suggest-chip" wx:for="{{ suggestions }}" wx:key="*this" data-text="{{ item }}" bindtap="useSuggestion">{{ item }}</view>
+      </view>
+    </scroll-view>
+    <view class="composer">
+      <input
+        class="composer-input"
+        placeholder="问 AI 讲解一道题或薄弱点…"
+        value="{{ input }}"
+        bindinput="onInput"
+        confirm-type="send"
+        bindconfirm="send"
+      />
+      <button class="composer-send" bindtap="send" disabled="{{ loading }}">{{ loading ? '…' : '发送' }}</button>
+    </view>
+  </view>
+</view>

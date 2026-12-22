@@ -1,0 +1,61 @@
+<!-- pages/wrongs/wrongs.wxml -->
+<view class="page">
+  <view class="page-head">
+    <view class="kicker">WRONG BOOK</view>
+    <view class="page-title">我的错题</view>
+    <view class="page-sub">答错的题自动归档，按科目由易到难整理，可随时标记掌握。</view>
+  </view>
+
+  <view class="wrong-stats">
+    <view class="ws"><b>{{ stats.total || 0 }}</b><span>错题总数</span></view>
+    <view class="ws"><b class="green">{{ stats.unmastered || 0 }}</b><span>待复习</span></view>
+    <view class="ws"><b class="gold">{{ stats.mastered || 0 }}</b><span>已掌握</span></view>
+    <view class="ws"><b>{{ stats.totalWrongTimes || 0 }}</b><span>累计错次</span></view>
+  </view>
+
+  <view class="chips filter-chips">
+    <view class="chip {{ subject === item.id ? 'active' : '' }}" wx:for="{{ subjects }}" wx:key="id" data-id="{{ item.id }}" bindtap="pickSubject">{{ item.label }}</view>
+  </view>
+
+  <view class="empty-state" wx:if="{{ loading }}">正在加载错题…</view>
+  <view class="empty-state" wx:elif="{{ items.length === 0 }}">
+    <image class="empty-img" src="/assets/icons/icon-empty.png" />
+    <view class="empty-title">暂无错题</view>
+    继续保持，去做一套真题检验一下吧
+  </view>
+  <block wx:else>
+    <view class="card wrong-card" wx:for="{{ items }}" wx:key="questionId">
+      <view class="wrong-top" data-id="{{ item.questionId }}" bindtap="toggleExpand">
+        <view class="wrong-badges">
+          <text class="badge primary">{{ item.subjectLabel }}</text>
+          <text class="badge">{{ item.typeLabel }}</text>
+          <text class="badge {{ item.diffClass }}" wx:if="{{ item.difficulty }}">{{ item.difficulty }}</text>
+          <text class="badge green" wx:if="{{ item.mastered }}">已掌握</text>
+        </view>
+        <text class="wrong-count">错 {{ item.occurrenceCount || 0 }} 次</text>
+      </view>
+
+      <view class="wrong-stem" data-id="{{ item.questionId }}" bindtap="toggleExpand">{{ item.stem || item.questionId }}</view>
+
+      <view class="wrong-answers">
+        <text class="ans ans-user">你的答案：{{ item.userAnswer || '未作答' }}</text>
+        <text class="ans ans-correct">正确答案：{{ item.correctAnswer || '—' }}</text>
+      </view>
+
+      <view class="wrong-more" wx:if="{{ expandedId === item.questionId }}">
+        <view class="wrong-tip" wx:if="{{ item.module || item.firstKp }}">知识点：{{ item.module }}<text wx:if="{{ item.firstKp }}"> · {{ item.firstKp }}</text></view>
+        <view class="wrong-tip" wx:if="{{ item.approach }}">解题思路：{{ item.approach }}</view>
+        <view class="wrong-tip" wx:if="{{ item.pitfalls }}">易错点：{{ item.pitfalls }}</view>
+        <view class="wrong-tip" wx:if="{{ item.note }}">我的笔记：{{ item.note }}</view>
+        <view class="wrong-tip" wx:if="{{ !item.approach && !item.pitfalls && !item.module }}">暂无更多解析内容</view>
+      </view>
+
+      <view class="wrong-foot">
+        <text class="wrong-expand" data-id="{{ item.questionId }}" bindtap="toggleExpand">{{ expandedId === item.questionId ? '收起解析' : '查看解析' }}</text>
+        <view class="master-btn {{ item.mastered ? 'done' : '' }}" data-id="{{ item.questionId }}" bindtap="toggleMastered">
+          {{ item.mastered ? '取消掌握' : '标记已掌握' }}
+        </view>
+      </view>
+    </view>
+  </block>
+</view>

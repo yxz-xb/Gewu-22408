@@ -1,0 +1,47 @@
+/* pages/wrongs/wrongs.wxss */
+.wrong-stats {
+  display: flex;
+  margin: 20rpx 18rpx 0;
+}
+.ws {
+  flex: 1;
+  margin: 6rpx;
+  padding: 24rpx 10rpx;
+  background: #fffdf8;
+  border: 1rpx solid #e4dccb;
+  border-radius: 22rpx;
+  text-align: center;
+  box-shadow: 0 6rpx 20rpx rgba(27, 41, 38, 0.04);
+}
+.ws b { display: block; font-family: Georgia, serif; font-size: 38rpx; font-weight: 800; color: #1b2926; line-height: 1.2; }
+.ws b.green { color: #2e6b57; }
+.ws b.gold { color: #b8832c; }
+.ws span { font-size: 20rpx; color: #8c958c; }
+
+.filter-chips { margin: 20rpx 24rpx 0; }
+
+.wrong-card { margin-top: 18rpx; }
+.wrong-top { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.wrong-badges { display: flex; flex-wrap: wrap; gap: 10rpx; align-items: center; }
+.wrong-count { flex: none; font-size: 21rpx; color: #8c958c; }
+.wrong-stem { margin-top: 16rpx; font-size: 27rpx; font-weight: 600; color: #1b2926; line-height: 1.65; }
+.wrong-answers { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 18rpx; }
+.ans { font-size: 21rpx; padding: 6rpx 16rpx; border-radius: 999rpx; }
+.ans-user { color: #b23a2e; background: #f8e0da; }
+.ans-correct { color: #2e6b57; background: #dce9e1; }
+.wrong-more {
+  margin-top: 18rpx; padding: 20rpx 22rpx; border-radius: 18rpx;
+  background: #f9f5ec; border: 1rpx dashed #e4dccb;
+}
+.wrong-tip { font-size: 23rpx; color: #3d4b46; line-height: 1.75; }
+.wrong-tip + .wrong-tip { margin-top: 8rpx; }
+.wrong-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 20rpx; padding-top: 16rpx; border-top: 1rpx dashed #ebe3d3;
+}
+.wrong-expand { font-size: 23rpx; color: #8c958c; }
+.master-btn {
+  font-size: 23rpx; font-weight: 600; color: #c9502c;
+  padding: 8rpx 22rpx; border-radius: 999rpx; border: 1rpx solid #e7b9a6; background: #fffdf8;
+}
+.master-btn.done { color: #8c958c; border-color: #d8d0c0; background: #f3efe4; }

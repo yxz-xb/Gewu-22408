@@ -1,0 +1,25 @@
+/* pages/videos/videos.wxss */
+.filter-chips { margin: 20rpx 24rpx 0; }
+.count-line { padding: 20rpx 32rpx 0; font-size: 22rpx; color: #8c958c; }
+.video-card { margin-top: 18rpx; }
+.vc-top { display: flex; align-items: flex-start; gap: 20rpx; }
+.vc-cover {
+  width: 96rpx; height: 96rpx; border-radius: 24rpx; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  font-family: Georgia, "Songti SC", serif; font-size: 28rpx; font-weight: 800;
+}
+.vc-cover.primary { background: #f7e3d8; color: #a63d1e; }
+.vc-cover.blue { background: #e1e7f0; color: #3d5a80; }
+.vc-cover.green { background: #dce9e1; color: #2e6b57; }
+.vc-cover.gold { background: #f4e8d1; color: #8a611d; }
+.vc-main { flex: 1; min-width: 0; }
+.vc-title { font-size: 28rpx; font-weight: 700; color: #1b2926; line-height: 1.5; }
+.vc-meta { font-size: 21rpx; color: #8c958c; margin-top: 6rpx; }
+.vc-summary {
+  margin-top: 16rpx; font-size: 23rpx; color: #69756e; line-height: 1.7;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.vc-foot { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin-top: 16rpx; padding-top: 16rpx; border-top: 1rpx dashed #ebe3d3; }
+.vc-tags { display: flex; flex-wrap: wrap; gap: 10rpx; }
+.vc-tags .tag { margin-right: 0; }
+.vc-rating { flex: none; font-family: Georgia, serif; font-size: 24rpx; font-weight: 800; color: #b8832c; }

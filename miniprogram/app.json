@@ -1,0 +1,36 @@
+{
+  "pages": [
+    "pages/login/login",
+    "pages/dashboard/dashboard",
+    "pages/papers/papers",
+    "pages/practice/practice",
+    "pages/wrongs/wrongs",
+    "pages/ai/ai",
+    "pages/profile/profile",
+    "pages/schools/schools",
+    "pages/videos/videos",
+    "pages/video/video"
+  ],
+  "window": {
+    "backgroundTextStyle": "light",
+    "navigationBarBackgroundColor": "#1b2d28",
+    "navigationBarTitleText": "格物 22408",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#f3efe4"
+  },
+  "tabBar": {
+    "color": "#8c958c",
+    "selectedColor": "#c9502c",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/dashboard/dashboard", "text": "总览", "iconPath": "assets/icons/tab-home.png", "selectedIconPath": "assets/icons/tab-home-active.png" },
+      { "pagePath": "pages/papers/papers", "text": "真题", "iconPath": "assets/icons/tab-paper.png", "selectedIconPath": "assets/icons/tab-paper-active.png" },
+      { "pagePath": "pages/wrongs/wrongs", "text": "错题", "iconPath": "assets/icons/tab-wrong.png", "selectedIconPath": "assets/icons/tab-wrong-active.png" },
+      { "pagePath": "pages/ai/ai", "text": "AI", "iconPath": "assets/icons/tab-ai.png", "selectedIconPath": "assets/icons/tab-ai-active.png" },
+      { "pagePath": "pages/profile/profile", "text": "我的", "iconPath": "assets/icons/tab-user.png", "selectedIconPath": "assets/icons/tab-user-active.png" }
+    ]
+  },
+  "sitemapLocation": "sitemap.json",
+  "style": "v2"
+}

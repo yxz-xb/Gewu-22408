@@ -1,0 +1,42 @@
+<!-- pages/papers/papers.wxml -->
+<view class="page">
+  <view class="page-head">
+    <view class="kicker">PAST PAPERS</view>
+    <view class="page-title">真题模考</view>
+    <view class="page-sub">共 {{ total }} 套真题，按科目筛选后开始限时模考，错题自动归档。</view>
+  </view>
+
+  <view class="search-bar">
+    <image class="search-ico-img" src="/assets/icons/icon-search.png" />
+    <input class="search-input" placeholder="搜索试卷 / 科目 / 年份" value="{{ keyword }}" bindinput="onSearch" confirm-type="search" />
+  </view>
+
+  <view class="chips filter-chips">
+    <view class="chip {{ subject === item.id ? 'active' : '' }}" wx:for="{{ subjects }}" wx:key="id" data-id="{{ item.id }}" bindtap="pickSubject">{{ item.label }}</view>
+  </view>
+
+  <view class="empty-state" wx:if="{{ loading }}">正在加载真题…</view>
+  <view class="empty-state" wx:elif="{{ filtered.length === 0 }}">
+    <image class="empty-img" src="/assets/icons/icon-empty.png" />
+    <view class="empty-title">没有匹配的试卷</view>
+    换个关键词或科目试试
+  </view>
+  <block wx:else>
+    <view class="card paper" wx:for="{{ filtered }}" wx:key="id" data-id="{{ item.id }}" bindtap="startPractice">
+      <view class="paper-top">
+        <view class="paper-year">{{ item.year }}</view>
+        <view class="paper-title">{{ item.title }}</view>
+      </view>
+      <view class="paper-meta">
+        <text class="badge">{{ item.subjectShort }}</text>
+        <text class="paper-meta-text">{{ item.questionCount }} 题 · {{ item.durationMin }} 分钟</text>
+        <text class="badge gold" wx:if="{{ item.difficulty }}">{{ item.difficulty }}</text>
+      </view>
+      <view class="paper-foot">
+        <text class="paper-state" wx:if="{{ item.attempted }}">已做 {{ item.attemptsCount }} 次 · {{ item.bestText }}</text>
+        <text class="paper-state" wx:else>尚未作答 · 点击开始模考</text>
+        <text class="paper-go">开始模考 ›</text>
+      </view>
+    </view>
+  </block>
+</view>

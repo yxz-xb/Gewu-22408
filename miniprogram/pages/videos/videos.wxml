@@ -1,0 +1,43 @@
+<!-- pages/videos/videos.wxml -->
+<view class="page">
+  <view class="page-head">
+    <view class="kicker">LECTURES</view>
+    <view class="page-title">视频精讲</view>
+    <view class="page-sub">共 {{ total }} 节章节精讲，按科目筛选；点开可看精讲环节、要点与课后题。</view>
+  </view>
+
+  <view class="search-bar">
+    <image class="search-ico-img" src="/assets/icons/icon-search.png" />
+    <input class="search-input" placeholder="搜索视频 / 讲师 / 知识点" value="{{ keyword }}" bindinput="onSearch" confirm-type="search" />
+  </view>
+
+  <view class="chips filter-chips">
+    <view class="chip {{ subject === item.id ? 'active' : '' }}" wx:for="{{ subjects }}" wx:key="id" data-id="{{ item.id }}" bindtap="pickSubject">{{ item.label }}</view>
+  </view>
+
+  <view class="empty-state" wx:if="{{ loading }}">正在加载视频…</view>
+  <view class="empty-state" wx:elif="{{ filtered.length === 0 }}">
+    <image class="empty-img" src="/assets/icons/icon-empty.png" />
+    <view class="empty-title">没有匹配的视频</view>
+    换个关键词或科目试试
+  </view>
+  <block wx:else>
+    <view class="count-line">当前显示 {{ filtered.length }} 节</view>
+    <view class="card video-card" wx:for="{{ filtered }}" wx:key="id" data-id="{{ item.id }}" bindtap="openVideo">
+      <view class="vc-top">
+        <view class="vc-cover {{ item.subjectClass }}">{{ item.coverText }}</view>
+        <view class="vc-main">
+          <view class="vc-title">{{ item.title }}</view>
+          <view class="vc-meta">{{ item.instructor }} · {{ item.durationLabel }} · {{ item.difficulty }}</view>
+        </view>
+      </view>
+      <view class="vc-summary">{{ item.summaryShort }}</view>
+      <view class="vc-foot">
+        <view class="vc-tags">
+          <text class="tag" wx:for="{{ item.tagsShort }}" wx:for-item="t" wx:key="*this">{{ t }}</text>
+        </view>
+        <text class="vc-rating" wx:if="{{ item.rating }}">★ {{ item.rating }}</text>
+      </view>
+    </view>
+  </block>
+</view>

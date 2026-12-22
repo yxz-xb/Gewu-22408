@@ -1,0 +1,37 @@
+/* pages/video/video.wxss */
+.vd-hero {
+  margin: 24rpx 24rpx 0;
+  padding: 34rpx 30rpx 30rpx;
+  border-radius: 32rpx;
+  color: #f3ecdd;
+  background:
+    radial-gradient(360rpx 260rpx at 100% 0%, rgba(201, 80, 44, 0.3), transparent 70%),
+    linear-gradient(155deg, #1b2d28 0%, #12201c 100%);
+  box-shadow: 0 18rpx 40rpx -22rpx rgba(15, 28, 24, 0.55);
+}
+.vd-top { display: flex; align-items: center; flex-wrap: wrap; gap: 10rpx; }
+.vd-rating { margin-left: auto; font-family: Georgia, serif; font-size: 26rpx; font-weight: 800; color: #e8a05e; }
+.vd-title { margin-top: 18rpx; font-size: 36rpx; font-weight: 800; color: #faf4e7; line-height: 1.5; }
+.vd-meta { margin-top: 12rpx; font-size: 24rpx; color: rgba(243, 236, 221, 0.7); }
+.vd-hero-foot {
+  display: flex; flex-wrap: wrap; gap: 22rpx; margin-top: 20rpx; padding-top: 18rpx;
+  border-top: 1rpx solid rgba(243, 236, 221, 0.14);
+  font-size: 22rpx; color: rgba(243, 236, 221, 0.55);
+}
+.vd-summary { font-size: 26rpx; color: #3d4b46; line-height: 1.8; }
+.vd-tags { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 20rpx; }
+.vd-tags .tag { margin-right: 0; }
+
+.scene { padding: 22rpx 0; border-bottom: 1rpx dashed #ebe3d3; position: relative; }
+.scene:last-child { border-bottom: none; padding-bottom: 0; }
+.scene:first-child { padding-top: 0; }
+.scene-kicker { font-size: 20rpx; color: #c9502c; font-weight: 700; letter-spacing: 2rpx; }
+.scene-title { margin-top: 6rpx; font-size: 28rpx; font-weight: 700; color: #1b2926; line-height: 1.5; padding-right: 80rpx; }
+.scene-arrow { position: absolute; right: 0; top: 26rpx; font-size: 21rpx; color: #8c958c; }
+.scene-body { margin-top: 16rpx; padding: 20rpx 22rpx; border-radius: 18rpx; background: #f9f5ec; border: 1rpx solid #efe7d8; }
+.scene-narration { font-size: 24rpx; color: #3d4b46; line-height: 1.75; }
+.scene-bullet { margin-top: 10rpx; font-size: 23rpx; color: #69756e; line-height: 1.7; }
+.scene-formula { margin-top: 10rpx; font-size: 23rpx; color: #1b2926; font-weight: 600; }
+.scene-tip { margin-top: 12rpx; padding: 12rpx 16rpx; border-radius: 12rpx; background: #f4e8d1; color: #8a611d; font-size: 22rpx; line-height: 1.65; }
+.vd-quiz-tip { font-size: 24rpx; color: #69756e; line-height: 1.75; }
+.vd-actions { padding: 20rpx 24rpx 40rpx; }

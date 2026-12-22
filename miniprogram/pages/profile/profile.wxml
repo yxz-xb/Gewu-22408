@@ -1,0 +1,106 @@
+<!-- pages/profile/profile.wxml -->
+<view class="page">
+  <!-- 个人信息头部 -->
+  <view class="profile-hero">
+    <view class="profile-top">
+      <image wx:if="{{ user.avatarUrl }}" class="avatar-lg" src="{{ user.avatarUrl }}" mode="aspectFill" />
+      <view wx:else class="avatar-lg fallback">{{ avatarChar }}</view>
+      <view class="profile-info">
+        <view class="profile-name">{{ user.name || '未登录' }}</view>
+        <view class="profile-sub">{{ user.school || '微信用户' }}<text wx:if="{{ studentId }}"> · {{ studentId }}</text></view>
+        <view class="profile-tags">
+          <text class="badge green">微信已绑定</text>
+          <text class="badge gold" wx:if="{{ user.role === 'admin' }}">管理员</text>
+        </view>
+      </view>
+      <view class="edit-btn" bindtap="openEdit">编辑</view>
+    </view>
+    <view class="profile-bio" wx:if="{{ user.bio }}">{{ user.bio }}</view>
+  </view>
+
+  <!-- 四格统计 -->
+  <view class="stat-grid">
+    <view class="stat-cell">
+      <view class="stat-num">{{ stats.studyDays || 0 }}</view>
+      <view class="stat-label">学习天数</view>
+    </view>
+    <view class="stat-cell">
+      <view class="stat-num">{{ stats.questionsDone || 0 }}</view>
+      <view class="stat-label">已做题数</view>
+    </view>
+    <view class="stat-cell">
+      <view class="stat-num primary-text">{{ accuracyPercent }}%</view>
+      <view class="stat-label">正确率</view>
+    </view>
+    <view class="stat-cell">
+      <view class="stat-num">{{ stats.notesCount || 0 }}</view>
+      <view class="stat-label">笔记</view>
+    </view>
+  </view>
+
+  <!-- 编辑资料 -->
+  <view class="card" wx:if="{{ editing }}">
+    <view class="section-head">
+      <view class="section-title">编辑资料</view>
+      <view class="section-link" bindtap="cancelEdit">取消</view>
+    </view>
+    <view class="form-row">
+      <text class="form-label">昵称</text>
+      <input class="form-input" value="{{ form.name }}" data-key="name" bindinput="onFormInput" maxlength="20" placeholder="你的昵称" />
+    </view>
+    <view class="form-row">
+      <text class="form-label">目标专业</text>
+      <input class="form-input" value="{{ form.targetMajor }}" data-key="targetMajor" bindinput="onFormInput" maxlength="60" placeholder="例如：计算机技术" />
+    </view>
+    <view class="form-row">
+      <text class="form-label">目标年份</text>
+      <input class="form-input" type="number" value="{{ form.examYear }}" data-key="examYear" bindinput="onFormInput" placeholder="2028" />
+    </view>
+    <view class="form-row">
+      <text class="form-label">每日目标(分钟)</text>
+      <input class="form-input" type="number" value="{{ form.dailyGoalMinutes }}" data-key="dailyGoalMinutes" bindinput="onFormInput" placeholder="300" />
+    </view>
+    <button class="btn-primary save-btn" bindtap="saveProfile" disabled="{{ saving }}">{{ saving ? '保存中…' : '保存修改' }}</button>
+  </view>
+
+  <!-- 备考目标 -->
+  <view class="card">
+    <view class="section-head">
+      <view class="section-title">备考目标</view>
+      <view class="section-link" bindtap="goSchools">选择院校 ›</view>
+    </view>
+    <view class="info-row"><text class="info-label">目标院校</text><text class="info-val">{{ user.targetSchoolName || '未设置' }}</text></view>
+    <view class="info-row"><text class="info-label">目标专业</text><text class="info-val">{{ user.targetMajor || '计算机技术' }}</text></view>
+    <view class="info-row"><text class="info-label">考研年份</text><text class="info-val">{{ user.examYear || 2028 }} 年</text></view>
+    <view class="info-row"><text class="info-label">初试日期</text><text class="info-val">{{ user.examDate || '2027-12-25' }}</text></view>
+    <view class="info-row"><text class="info-label">每日目标</text><text class="info-val">{{ user.dailyGoalMinutes || 300 }} 分钟</text></view>
+  </view>
+
+  <!-- 更多入口 -->
+  <view class="card menu-card">
+    <view class="menu-row" bindtap="goSchools">
+      <image class="menu-img" src="/assets/icons/menu-school.png" />
+      <view class="menu-main">
+        <view class="menu-title">院校库</view>
+        <view class="menu-sub">82 所院校 · 分数线与复录比</view>
+      </view>
+      <text class="menu-arrow">›</text>
+    </view>
+    <view class="menu-row" bindtap="goVideos">
+      <image class="menu-img" src="/assets/icons/menu-video.png" />
+      <view class="menu-main">
+        <view class="menu-title">视频精讲</view>
+        <view class="menu-sub">章节精讲 · 课后题与知识点</view>
+      </view>
+      <text class="menu-arrow">›</text>
+    </view>
+    <view class="menu-row" bindtap="logout">
+      <image class="menu-img" src="/assets/icons/menu-logout.png" />
+      <view class="menu-main">
+        <view class="menu-title danger-text">退出登录</view>
+        <view class="menu-sub">退出后需重新微信授权</view>
+      </view>
+      <text class="menu-arrow">›</text>
+    </view>
+  </view>
+</view>

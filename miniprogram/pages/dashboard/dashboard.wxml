@@ -1,0 +1,205 @@
+<!-- pages/dashboard/dashboard.wxml -->
+<view class="page dash">
+  <!-- 加载 -->
+  <view class="empty-state" wx:if="{{ loading }}">
+    <view class="empty-title">正在整理你的学习数据…</view>
+    稍等片刻
+  </view>
+
+  <block wx:else>
+    <!-- 顶部问候 -->
+    <view class="topbar">
+      <view class="topbar-left">
+        <image wx:if="{{ user.avatarUrl }}" class="avatar" src="{{ user.avatarUrl }}" mode="aspectFill" />
+        <view wx:else class="avatar fallback">{{ avatarChar }}</view>
+        <view class="topbar-text">
+          <view class="topbar-kicker">GEWU · 22408</view>
+          <view class="topbar-name">{{ user.name || '同学' }}，继续推进</view>
+        </view>
+      </view>
+      <view class="count-pill">距初试 <text class="count-num">{{ daysToExam }}</text> 天</view>
+    </view>
+
+    <!-- Hero 倒计时卡片 -->
+    <view class="hero">
+      <view class="hero-glow"></view>
+      <view class="hero-kicker">目标初试 · 冲刺倒计时</view>
+      <view class="hero-main">
+        <text class="hero-days">{{ daysToExam }}</text>
+        <text class="hero-unit">天</text>
+      </view>
+      <view class="hero-target">{{ user.targetSchoolName || '尚未设置目标院校' }}<text wx:if="{{ user.targetMajor }}"> · {{ user.targetMajor }}</text></view>
+      <view class="hero-progress-row">
+        <text>全程路线完成度</text>
+        <text class="hero-pct">{{ overallProgress }}%</text>
+      </view>
+      <view class="hero-bar"><view class="hero-bar-fill" style="width: {{ overallProgress }}%"></view></view>
+      <view class="hero-sub">已点亮 {{ stats.routeDone || 0 }} 个学习节点 · 完成 {{ stats.completedPapers || 0 }} 套真题 · 连续学习 {{ stats.streak || 0 }} 天</view>
+      <view class="hero-actions">
+        <view class="hero-btn primary" bindtap="goPapers">开始一套真题</view>
+        <view class="hero-btn ghost" bindtap="askAi">AI 学情诊断</view>
+      </view>
+    </view>
+
+    <!-- 今日学习 -->
+    <view class="card today-card">
+      <view class="section-head">
+        <view>
+          <view class="section-title">今日学习</view>
+          <view class="section-sub">已学 {{ today.minutes || 0 }} / {{ today.goalMinutes || 300 }} 分钟</view>
+        </view>
+        <view class="today-pct">{{ today.percent || 0 }}%</view>
+      </view>
+      <view class="today-bar"><view class="today-bar-fill" style="width: {{ today.percent || 0 }}%"></view></view>
+      <view class="today-metrics">
+        <view class="tm"><b>{{ today.questions || 0 }}</b><span>今日做题</span></view>
+        <view class="tm"><b>{{ today.videos || 0 }}</b><span>今日视频</span></view>
+        <view class="tm"><b>{{ today.notes || 0 }}</b><span>今日笔记</span></view>
+      </view>
+    </view>
+
+    <!-- 四格数据 -->
+    <view class="stat-grid">
+      <view class="stat-cell">
+        <image class="stat-ico" src="/assets/icons/stat-check.png" />
+        <view class="stat-main">
+          <view class="stat-num">{{ stats.questionsDone || 0 }}</view>
+          <view class="stat-label">已做题数</view>
+        </view>
+      </view>
+      <view class="stat-cell">
+        <image class="stat-ico" src="/assets/icons/stat-target.png" />
+        <view class="stat-main">
+          <view class="stat-num primary-text">{{ accuracyPercent }}%</view>
+          <view class="stat-label">正确率</view>
+        </view>
+      </view>
+      <view class="stat-cell">
+        <image class="stat-ico" src="/assets/icons/stat-calendar.png" />
+        <view class="stat-main">
+          <view class="stat-num">{{ stats.studyDays || 0 }}</view>
+          <view class="stat-label">学习天数</view>
+        </view>
+      </view>
+      <view class="stat-cell">
+        <image class="stat-ico" src="/assets/icons/stat-note.png" />
+        <view class="stat-main">
+          <view class="stat-num">{{ stats.notesCount || 0 }}</view>
+          <view class="stat-label">笔记</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 今日计划 -->
+    <view class="card" wx:if="{{ plan.length }}">
+      <view class="section-head">
+        <view class="section-title">今日计划</view>
+        <view class="section-link">已完成 {{ planDone }} / {{ plan.length }}</view>
+      </view>
+      <view class="plan-item" wx:for="{{ plan }}" wx:key="id" data-id="{{ item.id }}" bindtap="toggleTask">
+        <view class="plan-check {{ item.done ? 'done' : '' }}"></view>
+        <view class="plan-main">
+          <view class="plan-title {{ item.done ? 'done' : '' }}">{{ item.title }}</view>
+          <view class="plan-sub">{{ item.subtitle }}</view>
+        </view>
+        <view class="plan-duration">{{ item.durationMin }}′</view>
+      </view>
+    </view>
+
+    <!-- 学科进度 -->
+    <view class="card" wx:if="{{ subjects.length }}">
+      <view class="section-head">
+        <view class="section-title">学科进度</view>
+        <view class="section-sub">按学习路线统计</view>
+      </view>
+      <view class="subject-item" wx:for="{{ subjects }}" wx:key="id">
+        <view class="subject-top">
+          <text class="subject-name">{{ item.name }}</text>
+          <text class="subject-val">{{ item.progress }}%</text>
+        </view>
+        <view class="subject-bar"><view class="subject-bar-fill" style="width: {{ item.progress }}%"></view></view>
+        <view class="subject-meta" wx:if="{{ item.hasData }}">正确率 {{ item.accuracyPercent }}% · 已做 {{ item.questions }} 题<text wx:if="{{ item.weakPoint }}"> · 薄弱：{{ item.weakPoint }}</text></view>
+        <view class="subject-meta" wx:else>还没有做题记录，从一套真题开始吧</view>
+      </view>
+    </view>
+
+    <!-- 近 7 天学习 -->
+    <view class="card" wx:if="{{ weekly.length }}">
+      <view class="section-head">
+        <view class="section-title">近 7 天学习</view>
+        <view class="section-sub">本周 {{ weekMinutes }} 分钟 · {{ weekQuestions }} 题</view>
+      </view>
+      <view class="week-chart">
+        <view class="week-col" wx:for="{{ weekly }}" wx:key="date">
+          <view class="week-bar-wrap">
+            <view class="week-bar {{ item.minutes > 0 ? 'active' : '' }}" style="height: {{ item.barHeight }}%"></view>
+          </view>
+          <view class="week-label">{{ item.label }}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- AI 学情提示 -->
+    <view class="card tip-card" wx:if="{{ aiTip }}">
+      <view class="section-head">
+        <view class="section-title">AI 学情提示</view>
+        <view class="badge primary">智能诊断</view>
+      </view>
+      <view class="tip-text">{{ aiTip }}</view>
+      <view class="weak-chips" wx:if="{{ weakPoints.length }}">
+        <view class="weak-chip" wx:for="{{ weakPoints }}" wx:key="name">{{ item.name }} · 错 {{ item.wrongCount }} 次</view>
+      </view>
+      <view class="tip-btn" bindtap="askAi">让 AI 帮我分析薄弱点 ›</view>
+    </view>
+
+    <!-- 快捷入口 -->
+    <view class="quick-grid">
+      <view class="quick-card" bindtap="goSchools">
+        <image class="quick-img" src="/assets/icons/quick-school.png" />
+        <view class="quick-title">院校库</view>
+        <view class="quick-sub">82 所 · 分数线</view>
+      </view>
+      <view class="quick-card" bindtap="goVideos">
+        <image class="quick-img" src="/assets/icons/quick-video.png" />
+        <view class="quick-title">视频精讲</view>
+        <view class="quick-sub">章节精讲 · 课后题</view>
+      </view>
+      <view class="quick-card" bindtap="goWrongs">
+        <image class="quick-img" src="/assets/icons/quick-wrong.png" />
+        <view class="quick-title">错题本</view>
+        <view class="quick-sub">复盘 · 重做</view>
+      </view>
+    </view>
+
+    <!-- 推荐视频 -->
+    <view class="card" wx:if="{{ recommended.length }}">
+      <view class="section-head">
+        <view class="section-title">为你推荐</view>
+        <view class="section-link" bindtap="goVideos">全部视频 ›</view>
+      </view>
+      <view class="video-row" wx:for="{{ recommended }}" wx:key="id" data-id="{{ item.id }}" bindtap="goVideo">
+        <view class="video-ico">▶</view>
+        <view class="video-main">
+          <view class="video-title">{{ item.title }}</view>
+          <view class="video-meta">{{ item.instructor }} · {{ item.durationLabel }} · {{ item.difficulty }}</view>
+        </view>
+        <view class="video-reason">{{ item.reason }}</view>
+      </view>
+    </view>
+
+    <!-- 最近做题 -->
+    <view class="card" wx:if="{{ recentAttempts.length }}">
+      <view class="section-head">
+        <view class="section-title">最近做题</view>
+        <view class="section-link" bindtap="goPapers">去模考 ›</view>
+      </view>
+      <view class="attempt-row" wx:for="{{ recentAttempts }}" wx:key="id">
+        <view class="attempt-main">
+          <view class="attempt-title">{{ item.paperTitle }}</view>
+          <view class="attempt-meta">{{ item.submittedAtText }} · 答对 {{ item.correctCount || 0 }}/{{ item.totalCount || 0 }}</view>
+        </view>
+        <view class="attempt-score">{{ item.scoreText }}</view>
+      </view>
+    </view>
+  </block>
+</view>

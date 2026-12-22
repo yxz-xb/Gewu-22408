@@ -1,0 +1,70 @@
+<!-- pages/video/video.wxml -->
+<view class="page">
+  <view class="empty-state" wx:if="{{ loading }}">正在加载精讲内容…</view>
+  <view class="empty-state" wx:elif="{{ !video }}">
+    <view class="empty-title">视频不存在</view>
+    请返回视频列表重新选择
+  </view>
+
+  <block wx:else>
+    <!-- 头部卡片 -->
+    <view class="vd-hero">
+      <view class="vd-top">
+        <text class="badge gold">{{ video.subjectName || video.subject }}</text>
+        <text class="badge" wx:if="{{ video.difficulty }}">{{ video.difficulty }}</text>
+        <text class="vd-rating" wx:if="{{ video.rating }}">★ {{ video.rating }}</text>
+      </view>
+      <view class="vd-title">{{ video.title }}</view>
+      <view class="vd-meta">{{ video.instructor }} · {{ video.durationLabel || (video.durationMin + ' 分钟') }}</view>
+      <view class="vd-hero-foot">
+        <text wx:if="{{ video.learners }}">{{ video.learners }} 人在学</text>
+        <text wx:if="{{ scenes.length }}">{{ scenes.length }} 个精讲环节</text>
+        <text wx:if="{{ quizCount }}">课后 {{ quizCount }} 题</text>
+      </view>
+    </view>
+
+    <!-- 概述 -->
+    <view class="card" wx:if="{{ video.summary || video.description }}">
+      <view class="section-head"><view class="section-title">本节概述</view></view>
+      <view class="vd-summary">{{ video.summary || video.description }}</view>
+      <view class="vd-tags" wx:if="{{ tags.length }}">
+        <text class="tag" wx:for="{{ tags }}" wx:key="*this">{{ item }}</text>
+      </view>
+    </view>
+
+    <!-- 精讲环节 -->
+    <view class="card" wx:if="{{ scenes.length }}">
+      <view class="section-head">
+        <view class="section-title">精讲环节</view>
+        <view class="section-sub">点击展开要点</view>
+      </view>
+      <view class="scene" wx:for="{{ scenes }}" wx:key="idx" data-idx="{{ item.idx }}" bindtap="toggleScene">
+        <view class="scene-head">
+          <view class="scene-kicker">{{ item.kicker || ('环节 ' + (item.idx + 1)) }}</view>
+          <view class="scene-title">{{ item.title }}</view>
+        </view>
+        <view class="scene-body" wx:if="{{ openIndex === item.idx }}">
+          <view class="scene-narration" wx:if="{{ item.narration }}">{{ item.narration }}</view>
+          <view class="scene-bullet" wx:for="{{ item.bullets }}" wx:for-item="b" wx:key="*this">· {{ b }}</view>
+          <view class="scene-formula" wx:if="{{ item.formula }}">{{ item.formula }}</view>
+          <view class="scene-tip" wx:if="{{ item.tip }}">小贴士：{{ item.tip }}</view>
+        </view>
+        <view class="scene-arrow">{{ openIndex === item.idx ? '收起' : '展开' }}</view>
+      </view>
+    </view>
+
+    <!-- 课后题 -->
+    <view class="card" wx:if="{{ quizCount }}">
+      <view class="section-head">
+        <view class="section-title">课后练习</view>
+        <view class="badge green">{{ quizCount }} 题</view>
+      </view>
+      <view class="vd-quiz-tip">本节配有 {{ quizCount }} 道课后题，完成精讲后可在网页端提交检验掌握度，做错的题会自动归档到错题本。</view>
+    </view>
+
+    <!-- 操作 -->
+    <view class="vd-actions">
+      <button class="btn-primary" bindtap="copyLink">复制视频链接</button>
+    </view>
+  </block>
+</view>
