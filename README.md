@@ -373,9 +373,22 @@ bash scripts/backup.sh
 # 前端工具函数单测（Node 内置 test runner）
 cd frontend && npm test
 
+# 前端端到端测试（需先启动应用；CI 使用独立 Redis + Java 服务）
+cd frontend && npm run test:e2e
+
 # Java 内容数据测试
 cd backend-java && mvn -q test
 
 # 内容数据完整度校验
 python scripts/validate_data.py
 ```
+
+### Playwright 端到端测试说明
+
+`frontend/e2e/learning-flow.spec.js` 覆盖核心学习闭环：
+
+`注册测试账号 → 页面登录 → 逐题练习故意答错 → 错题本收录 → 错题重做计时 → 重新作答正确 → 返回错题本`
+
+- 本地运行：先 `docker compose up -d`，再执行 `cd frontend && npm run test:e2e`
+- 浏览器安装：`cd frontend && npx playwright install chromium`
+- CI：`.github/workflows/ci.yml` 的 `e2e` 任务使用 Redis service + Java jar + Python uvicorn + Playwright Chromium 独立启动并运行

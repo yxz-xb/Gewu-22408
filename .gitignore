@@ -18,3 +18,10 @@ backups/
 *.log
 .DS_Store
 Thumbs.db
+
+# playwright
+frontend/test-results/
+frontend/playwright-report/
+blob-report/
+playwright-report/
+test-results/

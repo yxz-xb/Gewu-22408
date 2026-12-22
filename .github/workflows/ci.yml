@@ -60,3 +60,86 @@ jobs:
         with:
           python-version: "3.11"
       - run: python scripts/validate_data.py
+
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      REDIS_URL: redis://localhost:6379/0
+      JAVA_BASE_URL: http://127.0.0.1:8080
+      INTERNAL_API_KEY: ci-internal-key-e2e
+      JWT_SECRET: ci-jwt-secret-for-e2e-only-0123456789abcdef
+      CORS_ORIGINS: http://127.0.0.1:8000
+      SEED_DEMO: "true"
+      ALLOW_DEMO_LOGIN: "true"
+      FREE_LLM_ENABLED: "false"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+      - name: Build Java catalog service
+        working-directory: backend-java
+        run: mvn -q -B package -DskipTests
+      - name: Install Python dependencies
+        run: pip install -r backend-python/requirements.txt
+
+      - name: Start backend and run Playwright E2E
+        run: |
+          java -jar backend-java/target/catalog-service-1.0.0.jar > java.log 2>&1 &
+          echo $! > /tmp/java.pid
+          (cd backend-python && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > ../python.log 2>&1) &
+          echo $! > /tmp/python.pid
+          cleanup() { kill "$(cat /tmp/java.pid)" "$(cat /tmp/python.pid)" 2>/dev/null || true; }
+          trap cleanup EXIT
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8000/api/health 2>/dev/null | grep -q '"java":true'; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/api/health | tee /dev/stderr | grep -q '"java":true'
+          cd frontend
+          npx playwright test
+
+      - name: Upload E2E artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: |
+            frontend/test-results
+            frontend/playwright-report
+            java.log
+            python.log
+          if-no-files-found: ignore
