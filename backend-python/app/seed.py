@@ -6,8 +6,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from . import ai_engine
-from .auth import find_user_by_student_id, new_user_document, save_user
+from . import ai_engine, persistence
+from .auth import find_user_by_student_id, load_user, new_user_document, save_user
 from .catalog import catalog
 from .config import settings
 from .services import (
@@ -84,16 +84,38 @@ VOCAB_SEED = [
 ]
 
 
+async def ensure_demo_is_plain_user(user: dict) -> bool:
+    """演示账号永远是普通用户：存量数据里若带管理员角色，在这里降回去。"""
+    if user.get("role") != "admin":
+        return False
+    user["role"] = "user"
+    user["updatedAt"] = now_iso()
+    await save_user(user)
+    return True
+
+
+async def demote_demo_on_startup() -> bool:
+    """启动时修复存量演示账号的权限，不触发演示数据初始化。"""
+    try:
+        user = await load_user(settings.demo_uid)
+    except Exception:
+        return False
+    if not user or not user.get("isDemo"):
+        return False
+    return await ensure_demo_is_plain_user(user)
+
+
 async def ensure_demo() -> dict:
     existing_uid = await store.r.get(f"student:{settings.demo_student_id}") or await store.r.get(f"email:{settings.demo_email}")
     if existing_uid:
         user = await store.get_json(f"user:{existing_uid}")
         if user:
-            await save_user(user)
+            await ensure_demo_is_plain_user(user)
             return user
     # Redis 不可用/被清空时，尝试从 MySQL 恢复演示账号
     _, db_user = await find_user_by_student_id(settings.demo_student_id)
     if db_user:
+        await ensure_demo_is_plain_user(db_user)
         return db_user
     if not settings.seed_demo:
         raise HTTPException(status_code=403, detail="演示账号已被禁用（SEED_DEMO=false）")
@@ -162,6 +184,7 @@ async def ensure_demo() -> dict:
             "createdAt": created, "updatedAt": updated,
         }
         await store.hset_json(k_notes(uid), n["id"], doc)
+        await persistence.persist_note(uid, doc)
 
     # ---------------- 生词本 ----------------
     paper_vocab_cache: dict[str, dict] = {}
@@ -187,6 +210,7 @@ async def ensure_demo() -> dict:
         doc["lastReviewedAt"] = ts if review_count else None
         doc["addedAt"] = ts
         await store.hset_json(k_vocab(uid), word, doc)
+        await persistence.persist_vocab(uid, doc)
 
     # ---------------- 做题记录（真实判分） ----------------
     video_titles = await catalog.video_titles()
@@ -233,6 +257,7 @@ async def ensure_demo() -> dict:
         attempt["result"] = result
         await store.set_json(k_attempt(spec["id"]), attempt)
         await store.r.lpush(k_attempts(uid), spec["id"])
+        await persistence.persist_attempt(attempt)
         await apply_result_effects(uid, attempt, result, activity_day=submitted.date().isoformat(), add_activity=False)
 
     # ---------------- 每日活动（用于周曲线、连续学习天数） ----------------

@@ -431,7 +431,34 @@ def generate_local_reply(message: str, ctx: dict) -> tuple[str, list[str]]:
     return reply, ["分析我最近的薄弱点", "给我一份本周学习计划", "操作系统 PV 操作怎么学？"]
 
 
-def _build_messages(message: str, ctx: dict, history: list[dict] | None) -> list[dict]:
+def format_sources(docs: list[dict] | None) -> list[dict]:
+    out = []
+    for d in (docs or [])[:4]:
+        out.append({
+            "id": d.get("id", ""), "type": d.get("type", "reference"),
+            "title": d.get("title", ""), "snippet": d.get("snippet", ""),
+            "url": d.get("url", ""), "subject": d.get("subject", ""), "score": d.get("score", 0),
+        })
+    return out
+
+
+def local_reply_ready(reply: str) -> bool:
+    return not (
+        (reply or "").startswith("### 当前免费大模型通道较拥挤")
+        or (reply or "").startswith("我暂时没有在教研知识库里找到")
+    )
+
+
+def _rag_block(rag_docs: list[dict] | None) -> str:
+    if not rag_docs:
+        return ""
+    lines = ["\n参考检索资料（回答时请优先依据这些资料，并在末尾列出引用编号，如 [1]）："]
+    for i, d in enumerate(rag_docs[:4], 1):
+        lines.append(f"[{i}] {d.get('title', '')} — {str(d.get('snippet', ''))[:180]}")
+    return "\n".join(lines)
+
+
+def _build_messages(message: str, ctx: dict, history: list[dict] | None, rag_docs: list[dict] | None = None) -> list[dict]:
     # 精简学生上下文，避免免费模型因 prompt 过长而超时
     stats = ctx.get("stats") or {}
     weak = [w.get("name", "") for w in (ctx.get("weakPoints") or [])[:3] if w.get("name")]
@@ -448,6 +475,7 @@ def _build_messages(message: str, ctx: dict, history: list[dict] | None) -> list
         "你是「格物 22408」考研 AI 助教，服务备考 101 政治、204 英语二、302 数学二、408 的计算机考研学生。"
         "请用简体中文 Markdown 回答，结论先行、分点清晰、举例具体；结合学生情况给可执行建议；院校/政策不确定时提醒以官网为准。\n"
         + brief[:600]
+        + _rag_block(rag_docs)
     )
     messages = [{"role": "system", "content": system}]
     for h in (history or [])[-4:]:
@@ -498,6 +526,78 @@ async def _anthropic_completion(base_url: str, api_key: str, model: str, message
             return _extract_anthropic_text(resp.json())
     except Exception:
         return None
+
+
+async def anthropic_stream(messages: list[dict], timeout: float = 60.0):
+    """以 Anthropic SSE 协议流式产出文本增量（忽略 thinking 块）。"""
+    base = settings.llm_base_url.rstrip("/")
+    if not base.endswith("/v1/messages"):
+        base = base + ("/messages" if base.endswith("/v1") else "/v1/messages")
+    system, conv = _anthropic_payload(messages)
+    payload: dict = {"model": settings.llm_model, "max_tokens": settings.llm_max_tokens, "messages": conv, "stream": True}
+    if system:
+        payload["system"] = system
+    headers = {"x-api-key": settings.llm_api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        async with client.stream("POST", base, headers=headers, json=payload) as resp:
+            if resp.status_code != 200:
+                return
+            async for line in resp.aiter_lines():
+                line = (line or "").strip()
+                if not line.startswith("data:"):
+                    continue
+                raw = line[5:].strip()
+                if not raw or raw == "[DONE]":
+                    continue
+                try:
+                    ev = json.loads(raw)
+                except Exception:
+                    continue
+                if ev.get("type") == "content_block_delta":
+                    delta = ev.get("delta") or {}
+                    if delta.get("type") == "text_delta" and delta.get("text"):
+                        yield str(delta["text"])
+
+
+async def openai_stream(messages: list[dict], timeout: float = 60.0):
+    """以 OpenAI 兼容 SSE 协议流式产出文本增量。"""
+    url = settings.llm_base_url.rstrip("/") + "/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    if settings.llm_api_key:
+        headers["Authorization"] = f"Bearer {settings.llm_api_key}"
+    payload = {
+        "model": settings.llm_model, "messages": messages, "temperature": 0.5,
+        "max_tokens": min(1200, settings.llm_max_tokens), "stream": True,
+    }
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        async with client.stream("POST", url, headers=headers, json=payload) as resp:
+            if resp.status_code != 200:
+                return
+            async for line in resp.aiter_lines():
+                line = (line or "").strip()
+                if not line.startswith("data:"):
+                    continue
+                raw = line[5:].strip()
+                if not raw or raw == "[DONE]":
+                    continue
+                try:
+                    ev = json.loads(raw)
+                except Exception:
+                    continue
+                choices = ev.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
+                text = delta.get("content")
+                if text:
+                    yield str(text)
+
+
+def llm_stream(messages: list[dict], timeout: float = 60.0):
+    """按当前配置的协议选择流式实现。"""
+    if settings.llm_use_anthropic:
+        return anthropic_stream(messages, timeout=timeout)
+    return openai_stream(messages, timeout=timeout)
 
 
 async def _chat_completion(base_url: str, api_key: str, model: str, messages: list[dict], timeout: float) -> str | None:
@@ -657,10 +757,10 @@ async def _free_answer(messages: list[dict], provider: str) -> tuple[str | None,
     return None, "内置教研知识引擎"
 
 
-async def call_llm(message: str, ctx: dict, history: list[dict] | None = None, provider: str = "auto") -> tuple[str | None, str]:
+async def call_llm(message: str, ctx: dict, history: list[dict] | None = None, provider: str = "auto", rag_docs: list[dict] | None = None) -> tuple[str | None, str]:
     """按优先级调用大模型：已配置模型 → 豆包/千问/Kilo 免费模型（并发竞争 + 超时自动切换）→ 内置引擎。"""
     global _FREE_DOWN_UNTIL
-    messages = _build_messages(message, ctx, history)
+    messages = _build_messages(message, ctx, history, rag_docs)
 
     if settings.llm_api_key:
         if settings.llm_use_anthropic:
@@ -688,19 +788,16 @@ def _provider_family(provider: str) -> str:
     return "free-llm"
 
 
-async def tutor_answer(message: str, ctx: dict, history: list[dict] | None = None, provider: str = "auto") -> dict:
+async def tutor_answer(message: str, ctx: dict, history: list[dict] | None = None, provider: str = "auto", rag_docs: list[dict] | None = None) -> dict:
     local_reply, suggestions = generate_local_reply(message, ctx)
+    sources = format_sources(rag_docs)
     # 本地知识/计算/规划等已能确定回答时直接返回，避免等待免费模型（更准也更快）
-    confident_local = not (
-        local_reply.startswith("### 当前免费大模型通道较拥挤")
-        or local_reply.startswith("我暂时没有在教研知识库里找到")
-    )
-    if confident_local:
-        return {"reply": local_reply, "suggestions": suggestions, "mode": "local", "provider": "内置教研知识引擎"}
-    reply, provider_name = await call_llm(message, ctx, history, provider=provider)
+    if local_reply_ready(local_reply):
+        return {"reply": local_reply, "suggestions": suggestions, "mode": "local", "provider": "内置教研知识引擎", "sources": sources}
+    reply, provider_name = await call_llm(message, ctx, history, provider=provider, rag_docs=rag_docs)
     if reply:
-        return {"reply": reply, "suggestions": suggestions, "mode": _provider_family(provider_name), "provider": provider_name}
-    return {"reply": local_reply, "suggestions": suggestions, "mode": "local", "provider": provider_name}
+        return {"reply": reply, "suggestions": suggestions, "mode": _provider_family(provider_name), "provider": provider_name, "sources": sources}
+    return {"reply": local_reply, "suggestions": suggestions, "mode": "local", "provider": provider_name, "sources": sources}
 
 
 _WORD_DICT_CACHE: dict[str, dict] = {}

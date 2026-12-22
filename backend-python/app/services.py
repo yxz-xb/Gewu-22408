@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """学习数据聚合、做题判分编排、笔记 / 生词本 / 计划等业务逻辑。"""
+import json
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -7,14 +8,20 @@ from typing import Any
 from fastapi import HTTPException
 
 from . import db
+from . import persistence
 from . import practice as pg
 from .catalog import catalog
+from .config import settings
 from .knowledge import SUB_SHORT, SUBJECT_NAMES
 from .store import store
 from .utils import clamp, date_str, dt_iso, new_id, now, now_iso, today_str
 
 WEEKDAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 SUBJECT_ORDER = ["politics", "english", "math", "408"]
+
+
+def settings_mysql_enabled() -> bool:
+    return bool(settings.mysql_enabled)
 
 
 # ------------------------------------------------------------------ keys
@@ -104,11 +111,21 @@ def attempt_summary(att: dict) -> dict:
 
 
 async def list_attempts(uid: str, limit: int = 50, completed_only: bool = False) -> list[dict]:
+    await persistence.hydrate_attempts(uid)
     ids = await store.r.lrange(k_attempts(uid), 0, limit * 2 - 1)
-    out: list[dict] = []
+    if not ids:
+        return []
+    pipe = store.r.pipeline()
     for aid in ids:
-        att = await store.get_json(k_attempt(aid))
-        if not att:
+        pipe.get(k_attempt(aid))
+    raws = await pipe.execute()
+    out: list[dict] = []
+    for raw in raws:
+        if not raw:
+            continue
+        try:
+            att = json.loads(raw)
+        except Exception:
             continue
         if completed_only and att.get("status") != "completed":
             continue
@@ -120,6 +137,10 @@ async def list_attempts(uid: str, limit: int = 50, completed_only: bool = False)
 
 async def get_attempt(uid: str, aid: str) -> dict:
     att = await store.get_json(k_attempt(aid))
+    if not att and settings_mysql_enabled():
+        att = await db.attempt_get(uid, aid)
+        if att:
+            await store.set_json(k_attempt(aid), att)
     if not att or att.get("userId") != uid:
         raise HTTPException(status_code=404, detail="做题记录不存在")
     return att
@@ -210,7 +231,7 @@ async def apply_result_effects(uid: str, attempt: dict, result: dict, *, activit
     for item in result.get("items", []):
         is_correct = bool(item.get("isCorrect"))
         qid = item["questionId"]
-        await db.wrong_upsert(uid, paper_meta, item, is_correct, ts)
+        await persistence.persist_wrong(uid, paper_meta, item, is_correct, ts)
         prev = await store.hget_json(wrong_key, qid)
         if not is_correct:
             doc = prev or {}
@@ -309,14 +330,17 @@ async def list_wrongs(
     mastered: str | None = None,
     sort: str = "default",
 ) -> dict:
-    rows = await db.wrong_list(uid, subject)
-    if not rows:
-        raw = await store.hgetall_json(k_wrongs(uid))
+    # Redis 优先（缓存层）；缓存缺失时从 MySQL 回源并回填
+    await persistence.hydrate_wrongs(uid)
+    raw = await store.hgetall_json(k_wrongs(uid))
+    source = "redis"
+    if raw:
         rows = [_normalize_wrong(v) for v in raw.values()]
         if subject:
             rows = [r for r in rows if r.get("subject") == subject]
     else:
-        rows = [_normalize_wrong(r) for r in rows]
+        rows = [_normalize_wrong(r) for r in await db.wrong_list(uid, subject)]
+        source = "mysql"
     if q:
         kw = q.strip().lower()
         def hit(r: dict) -> bool:
@@ -379,12 +403,12 @@ async def list_wrongs(
         "stats": stats,
         "typeNames": WRONG_TYPE_NAMES,
         "sortedBy": sort,
-        "source": "mysql" if db.mysql_status().get("connected") else "redis",
+        "source": source,
     }
 
 
 async def patch_wrong(uid: str, question_id: str, *, mastered: bool | None = None, note: str | None = None) -> dict:
-    updated = await db.wrong_patch(uid, question_id, mastered=mastered, note=note)
+    updated = await persistence.patch_wrong(uid, question_id, mastered=mastered, note=note)
     key = k_wrongs(uid)
     local = await store.hget_json(key, question_id)
     if local is not None:
@@ -402,7 +426,7 @@ async def patch_wrong(uid: str, question_id: str, *, mastered: bool | None = Non
 
 
 async def remove_wrong(uid: str, question_id: str) -> bool:
-    removed = await db.wrong_delete(uid, question_id)
+    removed = await persistence.delete_wrong(uid, question_id)
     if await store.r.hexists(k_wrongs(uid), question_id):
         await store.r.hdel(k_wrongs(uid), question_id)
         removed = True
@@ -412,13 +436,17 @@ async def remove_wrong(uid: str, question_id: str) -> bool:
 
 
 async def get_wrong(uid: str, question_id: str) -> dict:
+    raw = await store.hget_json(k_wrongs(uid), question_id)
+    if raw:
+        return _normalize_wrong(raw)
+    await persistence.hydrate_wrongs(uid)
+    raw = await store.hget_json(k_wrongs(uid), question_id)
+    if raw:
+        return _normalize_wrong(raw)
     rows = await db.wrong_list(uid)
     for r in rows:
         if r.get("questionId") == question_id:
             return _normalize_wrong(r)
-    raw = await store.hget_json(k_wrongs(uid), question_id)
-    if raw:
-        return _normalize_wrong(raw)
     raise HTTPException(status_code=404, detail="错题不存在")
 
 
@@ -465,6 +493,7 @@ async def redo_wrong(uid: str, question_id: str, answer: Any, elapsed_sec: int |
 # ------------------------------------------------------------------ notes
 
 async def list_notes(uid: str, subject: str | None = None, q: str | None = None, source_type: str | None = None) -> list[dict]:
+    await persistence.hydrate_notes(uid)
     raw = await store.hgetall_json(k_notes(uid))
     notes = list(raw.values())
     if subject:
@@ -483,6 +512,9 @@ async def list_notes(uid: str, subject: str | None = None, q: str | None = None,
 
 async def get_note(uid: str, note_id: str) -> dict:
     note = await store.hget_json(k_notes(uid), note_id)
+    if not note:
+        await persistence.hydrate_notes(uid)
+        note = await store.hget_json(k_notes(uid), note_id)
     if not note:
         raise HTTPException(status_code=404, detail="笔记不存在")
     return note
@@ -504,6 +536,7 @@ def vocab_stats(vocab: dict[str, dict]) -> dict:
 
 
 async def list_vocab(uid: str, status: str | None = None, q: str | None = None) -> dict:
+    await persistence.hydrate_vocab(uid)
     raw = await store.hgetall_json(k_vocab(uid))
     items = list(raw.values())
     if status:
@@ -534,6 +567,7 @@ async def add_or_update_vocab(uid: str, word: str, info: dict, source: dict | No
                 existing["sources"].append(source)
         existing["lastSeenAt"] = now_iso()
         await store.hset_json(key, w, existing)
+        await persistence.persist_vocab(uid, existing)
         return existing
     doc = {
         "word": w,
@@ -553,6 +587,7 @@ async def add_or_update_vocab(uid: str, word: str, info: dict, source: dict | No
         "sources": [source] if source else [],
     }
     await store.hset_json(key, w, doc)
+    await persistence.persist_vocab(uid, doc)
     return doc
 
 

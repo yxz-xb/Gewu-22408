@@ -18,13 +18,20 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import ai_engine
+from . import content_admin
+from . import metrics
+from . import persistence
+from . import rag
 from . import practice as pg
-from .auth import create_token, find_user_by_student_id, get_current_user, load_user, new_user_document, public_user, save_user, verify_password
+from .auth import (
+    create_token, find_user_by_student_id, get_current_user, is_admin, load_user,
+    new_user_document, public_user, require_admin, save_user, verify_password,
+)
 from . import db
 from .catalog import catalog
 from .config import settings
@@ -79,12 +86,37 @@ STOPWORDS = {
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 生产模式：不安全配置直接拒绝启动（弱密钥 / 默认密钥 / 演示降级）
+    if settings.is_production:
+        problems = settings.production_problems()
+        if problems:
+            for p in problems:
+                logger.error("生产配置不允许：%s", p)
+            raise RuntimeError("APP_ENV=production 但配置不安全：" + "；".join(problems))
     ok = await store.ping()
     db_ok = False
     if settings.mysql_enabled:
         db_ok = await asyncio.to_thread(db.ensure_schema_sync)
+    # 启动时：引导管理员账号 + 修复存量 demo 账号权限（永不允许 demo 成为 admin）
+    try:
+        from .admin_bootstrap import ensure_admin_account
+        await ensure_admin_account()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("管理员引导跳过：%s", exc)
+    try:
+        from .seed import demote_demo_on_startup
+        await demote_demo_on_startup()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("demo 权限降级跳过：%s", exc)
     print(f"[yantu22408] redis={'ok' if ok else 'unreachable'} mode={'memory' if store.is_memory else 'redis'} mysql={'ok' if db_ok else 'off'} java={settings.java_base_url} static={settings.static_dir}")
+    sync_task = asyncio.create_task(persistence.sync_loop())
     yield
+    sync_task.cancel()
+    try:
+        await sync_task
+    except (asyncio.CancelledError, Exception):
+        pass
+    await catalog.aclose()
     await store.close()
 
 
@@ -104,15 +136,43 @@ app.add_middleware(
 @app.middleware("http")
 async def request_guard(request: Request, call_next):
     started = time.time()
-    response = await call_next(request)
+    request_id = request.headers.get("X-Request-ID") or new_id("req", 10)
+    # 请求体大小上限：防止登录用户写入超大笔记/超长 prompt 打满 Redis 与 LLM 费用
+    if settings.mysql_enabled or True:
+        try:
+            content_length = request.headers.get("content-length")
+            if content_length and int(content_length) > settings.max_body_bytes:
+                return JSONResponse({"detail": "请求体过大，请缩短内容后重试"}, status_code=413)
+        except (TypeError, ValueError):
+            pass
+    try:
+        response = await call_next(request)
+    except Exception:
+        if request.url.path.startswith("/api/"):
+            metrics.observe_request(f"{request.method} {request.url.path}", 500, (time.time() - started) * 1000)
+        raise
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; "
+        "media-src 'self' https: blob:; frame-src 'self' https://player.bilibili.com https://*.bilibili.com; "
+        "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+    )
+    if settings.is_production:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    response.headers.setdefault("X-Request-ID", request_id)
     elapsed = time.time() - started
-    if request.url.path.startswith("/api/") and request.url.path != "/api/health":
-        log = logger.warning if elapsed > 1.0 else logger.info
-        log("%s %s -> %s %.0fms", request.method, request.url.path, response.status_code, elapsed * 1000)
+    if request.url.path.startswith("/api/"):
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", request.url.path)
+        metrics.observe_request(f"{request.method} {route_path}", response.status_code, elapsed * 1000)
+        if request.url.path != "/api/health":
+            log = logger.warning if elapsed > 1.0 else logger.info
+            log("[%s] %s %s -> %s %.0fms", request_id, request.method, request.url.path, response.status_code, elapsed * 1000)
     return response
 
 
@@ -124,13 +184,47 @@ _RL_LOCK = _threading.Lock()
 _RL_HITS: dict[str, list[float]] = {}
 
 
-def _rate_limit(request: Request, scope: str, limit: int, window: float = 60.0) -> None:
-    ip = request.client.host if request.client else "unknown"
-    key = f"{scope}:{ip}"
+def _client_ip(request: Request) -> str:
+    """取真实客户端 IP。只有直连对端是可信代理且显式开启 TRUST_PROXY 时，才解析 X-Forwarded-For，
+    否则攻击者可伪造该头绕过登录/注册/AI 问答的 Redis 限流。"""
+    peer = request.client.host if request.client else ""
+    if settings.trust_proxy and peer in settings.trusted_proxies:
+        forwarded = (request.headers.get("x-forwarded-for") or "").split(",")
+        # XFF 最右是可信代理链最后一跳之外的真实客户端；这里取最右侧非私有可信跳的左侧值
+        for candidate in reversed(forwarded):
+            ip = candidate.strip()
+            if ip and ip not in settings.trusted_proxies:
+                return ip
+        real_ip = (request.headers.get("x-real-ip") or "").strip()
+        if real_ip:
+            return real_ip
+    return peer or "unknown"
+
+
+async def _rate_limit(request: Request, scope: str, limit: int, window: float = 60.0) -> None:
+    """Redis 固定窗口分布式限流；Redis 异常时退回进程内限流。"""
+    ip = _client_ip(request)
     now_ts = time.time()
+    window_id = int(now_ts // window)
+    rl_key = f"rl:{scope}:{ip}:{window_id}"
+    try:
+        count = int(await store.r.incr(rl_key))
+        if count == 1:
+            await store.r.expire(rl_key, int(window) + 1)
+        if count > limit:
+            retry_after = max(1, int(window - (now_ts % window)))
+            metrics.inc("rate_limited_total")
+            raise HTTPException(status_code=429, detail="操作过于频繁，请稍后再试", headers={"Retry-After": str(retry_after)})
+        return
+    except HTTPException:
+        raise
+    except Exception:
+        pass
+    key = f"{scope}:{ip}"
     with _RL_LOCK:
         hits = [t for t in _RL_HITS.get(key, []) if now_ts - t < window]
         if len(hits) >= limit:
+            metrics.inc("rate_limited_total")
             raise HTTPException(status_code=429, detail="操作过于频繁，请稍后再试")
         hits.append(now_ts)
         _RL_HITS[key] = hits
@@ -143,15 +237,15 @@ def _rate_limit(request: Request, scope: str, limit: int, window: float = 60.0) 
 # ================================================================== models
 
 class RegisterIn(BaseModel):
-    school: str
-    studentId: str
-    password: str
-    name: str | None = None
+    school: str = Field(max_length=60)
+    studentId: str = Field(max_length=20)
+    password: str = Field(max_length=128)
+    name: str | None = Field(default=None, max_length=20)
 
 
 class LoginIn(BaseModel):
-    studentId: str
-    password: str
+    studentId: str = Field(max_length=64)
+    password: str = Field(max_length=128)
 
 
 class ProfileIn(BaseModel):
@@ -194,41 +288,41 @@ class MicroLessonIn(BaseModel):
 
 
 class WordIn(BaseModel):
-    word: str
-    context: str | None = None
-    paperId: str | None = None
-    passageId: str | None = None
+    word: str = Field(max_length=64)
+    context: str | None = Field(default=None, max_length=2000)
+    paperId: str | None = Field(default=None, max_length=64)
+    passageId: str | None = Field(default=None, max_length=64)
     record: bool = True
 
 
 class ChatIn(BaseModel):
-    message: str
-    sessionId: str | None = None
-    provider: str | None = "auto"
+    message: str = Field(min_length=1, max_length=4000)
+    sessionId: str | None = Field(default=None, max_length=64)
+    provider: str | None = Field(default="auto", max_length=32)
 
 
 class NoteIn(BaseModel):
-    title: str
-    subject: str = "408"
-    content: str = ""
-    tags: list[str] = Field(default_factory=list)
+    title: str = Field(max_length=80)
+    subject: str = Field(default="408", max_length=32)
+    content: str = Field(default="", max_length=20000)
+    tags: list[str] = Field(default_factory=list, max_length=12)
     source: dict | None = None
 
 
 class NoteUpdateIn(BaseModel):
-    title: str | None = None
-    subject: str | None = None
-    content: str | None = None
-    tags: list[str] | None = None
+    title: str | None = Field(default=None, max_length=80)
+    subject: str | None = Field(default=None, max_length=32)
+    content: str | None = Field(default=None, max_length=20000)
+    tags: list[str] | None = Field(default=None, max_length=12)
     source: dict | None = None
 
 
 class VocabIn(BaseModel):
-    word: str
-    meaning: str | None = None
-    phonetic: str | None = None
-    pos: str | None = None
-    example: str | None = None
+    word: str = Field(max_length=64)
+    meaning: str | None = Field(default=None, max_length=500)
+    phonetic: str | None = Field(default=None, max_length=100)
+    pos: str | None = Field(default=None, max_length=64)
+    example: str | None = Field(default=None, max_length=1000)
     source: dict | None = None
 
 
@@ -263,10 +357,37 @@ class WrongRedoIn(BaseModel):
     elapsedSec: int | None = None
 
 
+class AdminPatchIn(BaseModel):
+    patch: dict[str, Any] = Field(default_factory=dict, max_length=40)
+    deleted: bool = False
+
+
+class AdminRoleIn(BaseModel):
+    role: str = Field(max_length=16)
+
+
+class PasswordChangeIn(BaseModel):
+    oldPassword: str = Field(max_length=128)
+    newPassword: str = Field(min_length=6, max_length=128)
+
+
+class WebVitalIn(BaseModel):
+    name: str
+    value: float
+    rating: str | None = None
+    path: str | None = None
+    id: str | None = None
+
+
 # ================================================================== health & auth
 
 @app.get("/api/health")
 async def health() -> dict:
+    """探活接口。
+
+    生产环境只返回状态布尔值（不暴露 MySQL 主机/库名、队列与索引内部细节，管理员可在
+    /api/admin/overview 查看）；开发环境保留完整诊断信息便于本地排障。
+    """
     redis_ok = await store.ping()
     java_ok = False
     try:
@@ -274,16 +395,25 @@ async def health() -> dict:
         java_ok = True
     except Exception:
         java_ok = False
-    return {
+    status = db.mysql_status()
+    payload = {
         "status": "UP" if redis_ok and java_ok else "DEGRADED",
         "redis": redis_ok,
         "redisMode": "memory" if store.is_memory else "redis",
-        "mysql": db.mysql_status(),
+        "mysql": {"enabled": bool(status.get("enabled")), "connected": bool(status.get("connected"))},
         "java": java_ok,
         "llm": bool(settings.llm_api_key),
+    }
+    if settings.is_production:
+        return payload
+    payload.update({
+        "mysql": status,
+        "sync": await persistence.outbox_stats(),
+        "rag": rag.index_stats(),
         "freeLlm": settings.free_llm_enabled,
         "aiProvider": ai_engine.provider_summary(),
-    }
+    })
+    return payload
 
 
 def _auth_payload(user: dict) -> dict:
@@ -303,7 +433,8 @@ def _clean_school(value: str) -> str:
 
 
 @app.post("/api/auth/register")
-async def register(body: RegisterIn) -> dict:
+async def register(body: RegisterIn, request: Request) -> dict:
+    await _rate_limit(request, "register", 10)
     school = _clean_school(body.school)
     student_id = body.studentId.strip()
     if not STUDENT_ID_RE.match(student_id):
@@ -324,10 +455,18 @@ async def register(body: RegisterIn) -> dict:
 
 
 @app.post("/api/auth/login")
-async def login(body: LoginIn) -> dict:
+async def login(body: LoginIn, request: Request) -> dict:
+    await _rate_limit(request, "login", 20)
     student_id = body.studentId.strip()
     _, user = await find_user_by_student_id(student_id)
-    if not user and student_id == settings.demo_student_id and body.password == settings.demo_password:
+    # 演示账号分支：必须同时允许演示登录且种子开启，避免攻击者用 demo 学号直接进管理后台
+    if (
+        not user
+        and student_id == settings.demo_student_id
+        and body.password == settings.demo_password
+        and settings.allow_demo_login
+        and settings.seed_demo
+    ):
         user = await ensure_demo()
     if not user or not verify_password(body.password, user.get("salt", ""), user.get("passwordHash", "")):
         raise HTTPException(status_code=401, detail="学号或密码不正确")
@@ -335,7 +474,12 @@ async def login(body: LoginIn) -> dict:
 
 
 @app.post("/api/auth/demo")
-async def demo_login() -> dict:
+async def demo_login(request: Request) -> dict:
+    if not settings.allow_demo_login:
+        raise HTTPException(status_code=403, detail="演示账号登录已关闭")
+    if not settings.seed_demo:
+        raise HTTPException(status_code=403, detail="演示账号已被禁用")
+    await _rate_limit(request, "demo", 30)
     user = await ensure_demo()
     return _auth_payload(user)
 
@@ -346,6 +490,99 @@ async def me(user: dict = Depends(get_current_user)) -> dict:
     out = public_user(user)
     out["stats"] = stats
     return out
+
+
+@app.post("/api/profile/password")
+async def change_password(body: PasswordChangeIn, user: dict = Depends(get_current_user)) -> dict:
+    """修改密码并吊销旧 token：改密后所有已签发的 JWT 立即失效。"""
+    from .auth import set_user_password
+    if not verify_password(body.oldPassword, user.get("salt", ""), user.get("passwordHash", "")):
+        raise HTTPException(status_code=400, detail="原密码不正确")
+    if body.newPassword == body.oldPassword:
+        raise HTTPException(status_code=400, detail="新密码不能与原密码相同")
+    await set_user_password(user, body.newPassword)
+    return {"ok": True, "token": create_token(user["id"], user.get("tokenVersion") or 0)}
+
+
+class WxLoginIn(BaseModel):
+    code: str = Field(max_length=128)
+    nickname: str | None = Field(default=None, max_length=40)
+    avatarUrl: str | None = Field(default=None, max_length=600)
+    devId: str | None = Field(default=None, max_length=64)
+
+
+@app.post("/api/auth/wechat")
+async def wechat_login(body: WxLoginIn, request: Request) -> dict:
+    """微信小程序授权登录：jscode2session 换 openid，首次登录自动建档为普通用户。"""
+    await _rate_limit(request, "wxlogin", 20)
+    code = body.code.strip()
+    if not code:
+        raise HTTPException(status_code=400, detail="缺少微信授权 code")
+    openid = await _wechat_openid(code, body.devId)
+    uid = await store.r.get(f"wechat:{openid}")
+    user = None
+    if uid:
+        user = await load_user(uid)
+    avatar_url = (body.avatarUrl or "").strip()
+    nickname = (body.nickname or "").strip()
+    if not user:
+        # 首次微信登录：自动建档为普通用户（无学号），昵称可后续在小程序端修改
+        uid = new_id("u", 12)
+        display_name = nickname or "微信同学"
+        # 微信用户无密码，用随机一次性密码占位（不可用于密码登录）
+        import secrets as _secrets
+        user = new_user_document(uid, display_name, f"wx_{openid[:12]}", "微信用户", _secrets.token_urlsafe(32))
+        user["wechatOpenid"] = openid
+        user["avatarColor"] = avatar_color(display_name)
+        if avatar_url:
+            user["avatarUrl"] = avatar_url
+        await save_user(user)
+    else:
+        # 再次登录时同步微信头像；默认昵称可被微信昵称覆盖
+        changed = False
+        if avatar_url and user.get("avatarUrl") != avatar_url:
+            user["avatarUrl"] = avatar_url
+            changed = True
+        if nickname and user.get("name") in ("", None, "微信同学"):
+            user["name"] = nickname
+            user["avatarColor"] = avatar_color(nickname)
+            changed = True
+        if changed:
+            await save_user(user)
+    return _auth_payload(user)
+
+
+async def _wechat_openid(code: str, dev_id: str | None = None) -> str:
+    """jscode2session 换 openid。
+
+    开发环境（非 production）且未配置 WX_APPID/WX_SECRET，或显式开启 WX_DEV_MODE 时，
+    使用稳定的 devId（没有则回退 code）生成 dev_openid，便于本地开发者工具联调；
+    生产环境一律调用微信接口校验。
+    """
+    dev_fallback = settings.wx_dev_mode or not (settings.wx_appid and settings.wx_secret)
+    if dev_fallback and not settings.is_production:
+        return f"dev_{(dev_id or code).strip()}"
+    if not (settings.wx_appid and settings.wx_secret):
+        raise HTTPException(status_code=503, detail="微信登录尚未配置")
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                "https://api.weixin.qq.com/sns/jscode2session",
+                params={
+                    "appid": settings.wx_appid,
+                    "secret": settings.wx_secret,
+                    "js_code": code,
+                    "grant_type": "authorization_code",
+                },
+            )
+            data = resp.json()
+    except Exception:
+        raise HTTPException(status_code=502, detail="微信服务暂不可用，请稍后重试")
+    openid = data.get("openid")
+    if not openid:
+        raise HTTPException(status_code=400, detail=f"微信授权失败：{data.get('errmsg') or '无效 code'}")
+    return openid
 
 
 async def _quick_stats(uid: str) -> dict:
@@ -564,6 +801,7 @@ async def toggle_route_node(body: RouteToggleIn, user: dict = Depends(get_curren
 @app.get("/api/videos")
 async def videos(subject: str | None = None, difficulty: str | None = None, keyword: str | None = None, user: dict = Depends(get_current_user)) -> dict:
     data = await catalog._request("/api/videos", params={k: v for k, v in {"subject": subject, "difficulty": difficulty, "keyword": keyword}.items() if v})
+    data["items"] = await content_admin.apply_video_list(data.get("items", []))
     progress = await store.hgetall_json(k_video_progress(user["id"]))
     for item in data.get("items", []):
         item["progress"] = progress.get(item["id"])
@@ -868,6 +1106,7 @@ async def practice_start(body: StartIn, user: dict = Depends(get_current_user)) 
     }
     await store.set_json(k_attempt(aid), att)
     await store.r.lpush(k_attempts(uid), aid)
+    await persistence.persist_attempt(att)
     return {
         "attemptId": aid, "mode": att["mode"], "paperId": att["paperId"], "paperTitle": att["paperTitle"],
         "questionId": att["questionId"], "questionNumber": att["questionNumber"],
@@ -896,6 +1135,7 @@ async def practice_submit(attempt_id: str, body: SubmitIn, user: dict = Depends(
     att["submittedAt"] = now_iso()
     att["elapsedSec"] = elapsed
     await store.set_json(k_attempt(attempt_id), att)
+    await persistence.persist_attempt(att)
     await apply_result_effects(user["id"], att, result)
     return {"attempt": attempt_summary(att), "result": result, "passages": paper.get("passages", []), "resumed": False}
 
@@ -991,7 +1231,8 @@ async def ai_status(user: dict = Depends(get_current_user)) -> dict:
     }
 
 @app.post("/api/ai/word")
-async def ai_word(body: WordIn, user: dict = Depends(get_current_user)) -> dict:
+async def ai_word(body: WordIn, request: Request, user: dict = Depends(get_current_user)) -> dict:
+    await _rate_limit(request, "ai_word", 120)
     uid = user["id"]
     raw_word = body.word.strip()
     low = raw_word.lower()
@@ -1067,8 +1308,16 @@ async def ai_word(body: WordIn, user: dict = Depends(get_current_user)) -> dict:
     }
 
 
-@app.post("/api/ai/chat")
-async def ai_chat(body: ChatIn, user: dict = Depends(get_current_user)) -> dict:
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _chunk_text(text: str, size: int = 48) -> list[str]:
+    return [text[i:i + size] for i in range(0, len(text), size)] or [""]
+
+
+async def _ai_chat_impl(body: ChatIn, request: Request, user: dict, stream: bool = False):
+    await _rate_limit(request, "ai_chat", 30)
     message = body.message.strip()
     if not message:
         raise HTTPException(status_code=400, detail="请输入你的问题")
@@ -1100,6 +1349,25 @@ async def ai_chat(body: ChatIn, user: dict = Depends(get_current_user)) -> dict:
             for s in hits
         ]
 
+    # RAG：检索历年真题、精讲视频、教研知识点，以及当前用户的笔记与错题本
+    rag_started = time.time()
+    try:
+        user_docs: list[dict] = []
+        try:
+            user_notes = await list_notes(uid)
+            user_wrongs = (await list_wrongs(uid)).get("items", [])
+            # 用户文档向量化同样是 CPU 计算，放到线程池
+            user_docs = await asyncio.to_thread(rag.build_user_docs, user_notes[:80], user_wrongs[:120])
+        except Exception:
+            user_docs = []
+        rag_docs = await rag.retrieve(message, k=5, user_docs=user_docs)
+    except Exception:
+        rag_docs = []
+    metrics.inc("rag_queries_total")
+    metrics.inc("rag_latency_ms_total", round((time.time() - rag_started) * 1000, 1))
+    if rag_docs:
+        metrics.inc("rag_hits_total")
+
     session_id = body.sessionId
     sessions_key = k_ai_sessions(uid)
     session = await store.hget_json(sessions_key, session_id) if session_id else None
@@ -1112,20 +1380,118 @@ async def ai_chat(body: ChatIn, user: dict = Depends(get_current_user)) -> dict:
         await store.hset_json(sessions_key, session_id, session)
     msg_key = k_ai_messages(uid, session_id)
     history = await store.lrange_json(msg_key, -12, -1)
-    result = await ai_engine.tutor_answer(message, ctx, history, provider=body.provider or "auto")
-    ts = now_iso()
-    user_msg = {"role": "user", "content": message, "createdAt": ts}
-    assistant_msg = {"role": "assistant", "content": result["reply"], "createdAt": ts, "mode": result.get("mode", "local"), "provider": result.get("provider", "内置教研知识引擎"), "suggestions": result.get("suggestions", [])}
-    await store.r.rpush(msg_key, json.dumps(user_msg, ensure_ascii=False), json.dumps(assistant_msg, ensure_ascii=False))
-    session["updatedAt"] = ts
-    session["preview"] = result["reply"].replace("\n", " ")[:80]
-    await store.hset_json(sessions_key, session_id, session)
-    return {
-        "sessionId": session_id, "session": session, "reply": result["reply"],
-        "suggestions": result.get("suggestions", []), "mode": result.get("mode", "local"),
-        "provider": result.get("provider", "内置教研知识引擎"),
-        "messages": [user_msg, assistant_msg],
-    }
+
+    async def persist(reply_text: str, result_meta: dict) -> tuple[dict, dict, dict]:
+        ts = now_iso()
+        user_msg = {"role": "user", "content": message, "createdAt": ts}
+        assistant_msg = {
+            "role": "assistant", "content": reply_text, "createdAt": ts,
+            "mode": result_meta.get("mode", "local"),
+            "provider": result_meta.get("provider", "内置教研知识引擎"),
+            "suggestions": result_meta.get("suggestions", []),
+            "sources": result_meta.get("sources", []),
+            "rag": bool(rag_docs),
+        }
+        await store.r.rpush(msg_key, json.dumps(user_msg, ensure_ascii=False), json.dumps(assistant_msg, ensure_ascii=False))
+        session["updatedAt"] = ts
+        session["preview"] = reply_text.replace("\n", " ")[:80]
+        await store.hset_json(sessions_key, session_id, session)
+        return user_msg, assistant_msg, session
+
+    if not stream:
+        result = await ai_engine.tutor_answer(message, ctx, history, provider=body.provider or "auto", rag_docs=rag_docs)
+        user_msg, assistant_msg, session2 = await persist(result["reply"], result)
+        return {
+            "sessionId": session_id, "session": session2, "reply": result["reply"],
+            "suggestions": result.get("suggestions", []), "mode": result.get("mode", "local"),
+            "provider": result.get("provider", "内置教研知识引擎"),
+            "sources": result.get("sources", []), "messages": [user_msg, assistant_msg],
+        }
+
+    async def event_gen():
+        local_reply, suggestions = ai_engine.generate_local_reply(message, ctx)
+        rag_sources = ai_engine.format_sources(rag_docs)
+        full_text = ""
+        meta = {"sessionId": session_id, "mode": "local", "provider": "内置教研知识引擎",
+                "suggestions": suggestions, "sources": rag_sources}
+        if ai_engine.local_reply_ready(local_reply):
+            full_text = local_reply
+            yield _sse("meta", meta)
+            for piece in _chunk_text(full_text):
+                yield _sse("delta", {"text": piece})
+                await asyncio.sleep(0)
+        else:
+            streamed = False
+            stream_attempted = False
+            partial = False
+            if settings.llm_api_key:
+                stream_attempted = True
+                meta.update(mode="custom-llm", provider=f"自定义大模型（{settings.llm_model}）")
+                yield _sse("meta", meta)
+                buf: list[str] = []
+                try:
+                    messages = ai_engine._build_messages(message, ctx, history, rag_docs)
+                    async for delta in ai_engine.llm_stream(messages, timeout=60.0):
+                        partial = True
+                        buf.append(delta)
+                        yield _sse("delta", {"text": delta})
+                    candidate = "".join(buf).strip()
+                    if ai_engine._valid_reply(candidate):
+                        full_text = candidate
+                        streamed = True
+                except Exception:
+                    streamed = False
+            if not streamed:
+                if stream_attempted:
+                    # 已请求过模型后流式中断或校验失败：不再二次调用模型，直接回退内置教研知识引擎；
+                    # 若已向客户端输出过残缺增量，先发 reset 事件让前端清空再输出完整兜底回答。
+                    fb_reply, fb_suggestions = ai_engine.generate_local_reply(message, ctx)
+                    if not ai_engine.local_reply_ready(fb_reply):
+                        fb_reply = "AI 服务暂时不稳定，请稍后重试；你也可以先查看错题本和视频精讲。"
+                    meta = {
+                        "sessionId": session_id, "mode": "local", "provider": "内置教研知识引擎",
+                        "suggestions": fb_suggestions, "sources": rag_sources,
+                    }
+                    if partial:
+                        yield _sse("reset", {"reason": "stream_interrupted"})
+                    yield _sse("meta", meta)
+                    full_text = fb_reply
+                    for piece in _chunk_text(full_text):
+                        yield _sse("delta", {"text": piece})
+                        await asyncio.sleep(0)
+                else:
+                    result = await ai_engine.tutor_answer(message, ctx, history, provider=body.provider or "auto", rag_docs=rag_docs)
+                    full_text = result["reply"]
+                    meta = {"sessionId": session_id, "mode": result.get("mode", "local"),
+                            "provider": result.get("provider", "内置教研知识引擎"),
+                            "suggestions": result.get("suggestions", []), "sources": result.get("sources", rag_sources)}
+                    yield _sse("meta", meta)
+                    for piece in _chunk_text(full_text):
+                        yield _sse("delta", {"text": piece})
+                        await asyncio.sleep(0)
+        user_msg, assistant_msg, session2 = await persist(full_text, meta)
+        done = {
+            "sessionId": session_id, "session": session2, "reply": full_text,
+            "suggestions": meta.get("suggestions", []), "mode": meta.get("mode", "local"),
+            "provider": meta.get("provider", "内置教研知识引擎"), "sources": meta.get("sources", []),
+            "messages": [user_msg, assistant_msg],
+        }
+        yield _sse("done", done)
+
+    return StreamingResponse(
+        event_gen(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+    )
+
+
+@app.post("/api/ai/chat")
+async def ai_chat(body: ChatIn, request: Request, user: dict = Depends(get_current_user)) -> dict:
+    return await _ai_chat_impl(body, request, user, stream=False)
+
+
+@app.post("/api/ai/chat/stream")
+async def ai_chat_stream(body: ChatIn, request: Request, user: dict = Depends(get_current_user)):
+    return await _ai_chat_impl(body, request, user, stream=True)
 
 
 @app.get("/api/ai/sessions")
@@ -1188,6 +1554,7 @@ async def notes_create(body: NoteIn, user: dict = Depends(get_current_user)) -> 
         "source": body.source, "createdAt": ts, "updatedAt": ts,
     }
     await store.hset_json(k_notes(uid), doc["id"], doc)
+    await persistence.persist_note(uid, doc)
     await record_activity(uid, notes=1)
     return doc
 
@@ -1218,6 +1585,7 @@ async def notes_update(note_id: str, body: NoteUpdateIn, user: dict = Depends(ge
         note["source"] = body.source
     note["updatedAt"] = now_iso()
     await store.hset_json(k_notes(uid), note_id, note)
+    await persistence.persist_note(uid, note)
     return note
 
 
@@ -1226,6 +1594,7 @@ async def notes_delete(note_id: str, user: dict = Depends(get_current_user)) -> 
     uid = user["id"]
     await get_note(uid, note_id)
     await store.r.hdel(k_notes(uid), note_id)
+    await persistence.delete_note(uid, note_id)
     return {"deleted": True, "id": note_id}
 
 
@@ -1278,6 +1647,7 @@ async def vocab_review(body: ReviewIn, user: dict = Depends(get_current_user)) -
     item["reviewCount"] = int(item.get("reviewCount", 0)) + 1
     item["lastReviewedAt"] = now_iso()
     await store.hset_json(key, w, item)
+    await persistence.persist_vocab(uid, item)
     raw = await store.hgetall_json(key)
     return {"item": item, "stats": vocab_stats(raw)}
 
@@ -1299,6 +1669,7 @@ async def vocab_patch(word: str, body: VocabPatchIn, user: dict = Depends(get_cu
         if val is not None:
             item[f] = val
     await store.hset_json(key, w, item)
+    await persistence.persist_vocab(uid, item)
     raw = await store.hgetall_json(key)
     return {"item": item, "stats": vocab_stats(raw)}
 
@@ -1311,6 +1682,7 @@ async def vocab_delete(word: str, user: dict = Depends(get_current_user)) -> dic
     if not await store.r.hexists(key, w):
         raise HTTPException(status_code=404, detail="生词不存在")
     await store.r.hdel(key, w)
+    await persistence.delete_vocab(uid, w)
     raw = await store.hgetall_json(key)
     return {"deleted": True, "word": w, "stats": vocab_stats(raw)}
 
@@ -1355,6 +1727,300 @@ async def global_search(q: str = Query(default=""), user: dict = Depends(get_cur
     return data
 
 
+
+# ================================================================== observability
+
+WEB_VITAL_NAMES = {"LCP", "FCP", "CLS", "INP", "TTFB"}
+_WEB_VITALS_KEY = "metrics:web_vitals"
+
+
+async def _web_vitals_summary() -> list[dict]:
+    out: list[dict] = []
+    counts = await store.r.hgetall(f"{_WEB_VITALS_KEY}:count")
+    for name in sorted(WEB_VITAL_NAMES):
+        raw = await store.r.lrange(f"{_WEB_VITALS_KEY}:{name}", 0, 499)
+        values = []
+        for v in raw:
+            try:
+                values.append(float(v))
+            except Exception:
+                continue
+        values.sort()
+        if not values:
+            continue
+
+        def pct(p: float) -> float:
+            idx = min(len(values) - 1, max(0, int(round((len(values) - 1) * p))))
+            return round(values[idx], 3)
+
+        out.append({
+            "name": name, "count": int(counts.get(name, len(values))),
+            "p50": pct(0.50), "p75": pct(0.75), "p95": pct(0.95),
+            "samples": len(values),
+        })
+    return out
+
+
+@app.post("/api/metrics/web-vitals")
+async def ingest_web_vitals(body: WebVitalIn, request: Request) -> dict:
+    """接收前端上报的 Web Vitals（LCP/FCP/CLS/INP/TTFB），用于首屏性能观测。"""
+    await _rate_limit(request, "web_vitals", 120)
+    name = body.name.strip().upper()
+    if name not in WEB_VITAL_NAMES:
+        raise HTTPException(status_code=400, detail="不支持的指标名称")
+    value = max(0.0, min(float(body.value), 600000.0))
+    pipe = store.r.pipeline()
+    pipe.rpush(f"{_WEB_VITALS_KEY}:{name}", f"{value:.3f}")
+    pipe.ltrim(f"{_WEB_VITALS_KEY}:{name}", -500, -1)
+    pipe.hincrby(f"{_WEB_VITALS_KEY}:count", name, 1)
+    await pipe.execute()
+    metrics.inc(f"web_vitals_{name}_total")
+    return {"accepted": True, "name": name}
+
+
+@app.get("/api/metrics")
+async def metrics_json(admin: dict = Depends(require_admin)) -> dict:
+    snap = metrics.snapshot()
+    snap["webVitals"] = await _web_vitals_summary()
+    snap["sync"] = await persistence.outbox_stats()
+    snap["rag"] = rag.index_stats()
+    return snap
+
+
+@app.get("/api/metrics/prometheus")
+async def metrics_prometheus(request: Request):
+    key = request.headers.get("X-Internal-Key", "")
+    if not settings.internal_key or key != settings.internal_key:
+        raise HTTPException(status_code=403, detail="需要内部采集密钥")
+    return PlainTextResponse(metrics.prometheus_text(), media_type="text/plain; version=0.0.4")
+
+
+# ================================================================== admin & RBAC
+
+def _admin_user_brief(user: dict) -> dict:
+    return {
+        "id": user.get("id", ""), "studentId": user.get("studentId", ""), "name": user.get("name", ""),
+        "school": user.get("school", ""), "email": user.get("email", ""),
+        "role": user.get("role") or "user", "isDemo": bool(user.get("isDemo")),
+        "createdAt": user.get("createdAt", ""), "updatedAt": user.get("updatedAt", ""),
+        "targetSchoolName": user.get("targetSchoolName", ""),
+    }
+
+
+@app.get("/api/admin/overview")
+async def admin_overview(admin: dict = Depends(require_admin)) -> dict:
+    index_ids = [str(x) for x in await store.r.smembers("users:index")]
+    admin_count = 0
+    for uid in index_ids:
+        u = await store.get_json(f"user:{uid}") or {}
+        if (u.get("role") or "user") == "admin":
+            admin_count += 1
+    counts = await db.table_counts() if db.mysql_status().get("connected") else {}
+    overrides = await content_admin.list_overrides()
+    by_kind: dict[str, int] = defaultdict(int)
+    for o in overrides:
+        by_kind[o["kind"]] += 1
+    snap = metrics.snapshot()
+    return {
+        "users": {"total": counts.get("users") or len(index_ids), "admins": admin_count},
+        "data": {
+            "mysql": counts,
+            "redis": {
+                "notes": sum([await store.r.hlen(k_notes(uid)) for uid in index_ids[:200]]),
+                "vocab": sum([await store.r.hlen(k_vocab(uid)) for uid in index_ids[:200]]),
+            },
+            "sync": await persistence.outbox_stats(),
+        },
+        "content": {"overrides": len(overrides), "byKind": dict(by_kind)},
+        "rag": rag.index_stats(),
+        "mysql": db.mysql_status(),
+        "metrics": {"counters": snap["counters"], "routes": snap["routes"][:12], "uptimeSec": snap["uptimeSec"]},
+        "webVitals": await _web_vitals_summary(),
+        "recentAudit": await content_admin.list_audit(8),
+    }
+
+
+@app.get("/api/admin/users")
+async def admin_users(q: str = "", role: str = "", limit: int = 100, admin: dict = Depends(require_admin)) -> dict:
+    limit = max(1, min(limit, 200))
+    rows: list[dict] = []
+    if db.mysql_status().get("connected"):
+        rows = await db.user_list(q.strip(), role.strip(), limit)
+    if not rows:
+        ids = sorted([str(x) for x in await store.r.smembers("users:index")])
+        kw = q.strip().lower()
+        for uid in ids:
+            u = await load_user(uid)
+            if not u:
+                continue
+            if kw and kw not in " ".join([u.get("studentId", ""), u.get("name", ""), u.get("school", "")]).lower():
+                continue
+            if role and (u.get("role") or "user") != role:
+                continue
+            rows.append(_admin_user_brief(u))
+            if len(rows) >= limit:
+                break
+    for r in rows[:limit]:
+        r["stats"] = {
+            "notes": await store.r.hlen(k_notes(r["id"])),
+            "vocab": await store.r.hlen(k_vocab(r["id"])),
+        }
+    return {"items": rows[:limit], "total": len(rows)}
+
+
+@app.patch("/api/admin/users/{uid}")
+async def admin_set_role(uid: str, body: AdminRoleIn, admin: dict = Depends(require_admin)) -> dict:
+    role = body.role.strip()
+    if role not in {"admin", "user"}:
+        raise HTTPException(status_code=400, detail="role 仅支持 admin / user")
+    if uid == admin.get("id") and role != "admin":
+        raise HTTPException(status_code=400, detail="不能取消自己的管理员权限")
+    target = await load_user(uid)
+    if not target:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    before = target.get("role") or "user"
+    if before == role:
+        return {"user": public_user(target), "changed": False}
+    target["role"] = role
+    target["updatedAt"] = now_iso()
+    await save_user(target)
+    await content_admin.record_audit(admin, "user.role.update", "user", uid, {"before": before, "after": role})
+    return {"user": public_user(target), "changed": True}
+
+
+@app.get("/api/admin/papers/{paper_id}")
+async def admin_paper_detail(paper_id: str, admin: dict = Depends(require_admin)) -> dict:
+    """管理员视角的试卷完整详情（含答案/解析与题目覆盖信息）。"""
+    raw = await catalog._request(f"/api/papers/{paper_id}/full", internal=True)
+    merged = await content_admin.apply_paper(raw) or {}
+    overrides = await content_admin.list_overrides("question")
+    prefix = f"{paper_id}:"
+    q_ov = {o["targetId"][len(prefix):]: o for o in overrides if o["targetId"].startswith(prefix)}
+    for q in merged.get("questions") or []:
+        q["hasOverride"] = q["id"] in q_ov
+        q["override"] = q_ov.get(q["id"])
+    return merged
+
+
+@app.get("/api/admin/overrides")
+async def admin_overrides(kind: str | None = None, admin: dict = Depends(require_admin)) -> dict:
+    if kind and kind not in content_admin.KINDS:
+        raise HTTPException(status_code=400, detail="kind 仅支持 school / question / video")
+    items = await content_admin.list_overrides(kind)
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/admin/audit-logs")
+async def admin_audit_logs(limit: int = 100, admin: dict = Depends(require_admin)) -> dict:
+    items = await content_admin.list_audit(limit)
+    return {"items": items, "total": len(items)}
+
+
+async def _raw_school(school_id: str) -> dict:
+    return await catalog._request(f"/api/schools/{school_id}")
+
+
+@app.patch("/api/admin/schools/{school_id}")
+async def admin_patch_school(school_id: str, body: AdminPatchIn, admin: dict = Depends(require_admin)) -> dict:
+    try:
+        patch = content_admin.validate_patch("school", body.patch, allow_empty=body.deleted)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    raw = await _raw_school(school_id)
+    rec = await content_admin.save_override("school", school_id, patch, deleted=body.deleted, actor=admin)
+    merged = await content_admin.apply_school(raw)
+    await content_admin.record_audit(
+        admin, "content.delete" if body.deleted else "content.update", "school", school_id,
+        {"patch": patch, "deleted": body.deleted},
+    )
+    return {"school": merged, "override": rec}
+
+
+@app.delete("/api/admin/schools/{school_id}/override")
+async def admin_reset_school(school_id: str, admin: dict = Depends(require_admin)) -> dict:
+    await content_admin.reset_override("school", school_id)
+    await content_admin.record_audit(admin, "content.reset", "school", school_id, {})
+    return {"reset": True, "schoolId": school_id}
+
+
+@app.patch("/api/admin/papers/{paper_id}/questions/{question_id}")
+async def admin_patch_question(paper_id: str, question_id: str, body: AdminPatchIn, admin: dict = Depends(require_admin)) -> dict:
+    try:
+        patch = content_admin.validate_patch("question", body.patch, allow_empty=body.deleted)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    raw = await catalog._request(f"/api/papers/{paper_id}/full", internal=True)
+    if not any(q.get("id") == question_id for q in raw.get("questions") or []):
+        raise HTTPException(status_code=404, detail="题目不存在")
+    target_id = f"{paper_id}:{question_id}"
+    rec = await content_admin.save_override("question", target_id, patch, deleted=body.deleted, actor=admin)
+    merged_paper = await content_admin.apply_paper(raw) or {}
+    merged_q = next((q for q in merged_paper.get("questions") or [] if q.get("id") == question_id), None)
+    await content_admin.record_audit(
+        admin, "content.delete" if body.deleted else "content.update", "question", target_id,
+        {"patch": patch, "deleted": body.deleted},
+    )
+    return {"question": merged_q, "override": rec, "paperId": paper_id}
+
+
+@app.delete("/api/admin/papers/{paper_id}/questions/{question_id}/override")
+async def admin_reset_question(paper_id: str, question_id: str, admin: dict = Depends(require_admin)) -> dict:
+    target_id = f"{paper_id}:{question_id}"
+    await content_admin.reset_override("question", target_id)
+    await content_admin.record_audit(admin, "content.reset", "question", target_id, {})
+    return {"reset": True, "targetId": target_id}
+
+
+@app.patch("/api/admin/videos/{video_id}")
+async def admin_patch_video(video_id: str, body: AdminPatchIn, admin: dict = Depends(require_admin)) -> dict:
+    try:
+        patch = content_admin.validate_patch("video", body.patch, allow_empty=body.deleted)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    raw = await catalog._request(f"/api/videos/{video_id}")
+    rec = await content_admin.save_override("video", video_id, patch, deleted=body.deleted, actor=admin)
+    merged = await content_admin.apply_video(raw)
+    await content_admin.record_audit(
+        admin, "content.delete" if body.deleted else "content.update", "video", video_id,
+        {"patch": patch, "deleted": body.deleted},
+    )
+    return {"video": merged, "override": rec}
+
+
+@app.delete("/api/admin/videos/{video_id}/override")
+async def admin_reset_video(video_id: str, admin: dict = Depends(require_admin)) -> dict:
+    await content_admin.reset_override("video", video_id)
+    await content_admin.record_audit(admin, "content.reset", "video", video_id, {})
+    return {"reset": True, "videoId": video_id}
+
+
+@app.post("/api/admin/rag/rebuild")
+async def admin_rag_rebuild(admin: dict = Depends(require_admin)) -> dict:
+    rag.invalidate()
+    stats = await rag.warm(force=True)
+    await content_admin.record_audit(admin, "rag.rebuild", "rag", "index", {"docs": stats.get("docs", 0)})
+    return {"stats": stats}
+
+
+@app.get("/api/admin/rag/query")
+async def admin_rag_query(q: str, k: int = 5, admin: dict = Depends(require_admin)) -> dict:
+    k = max(1, min(k, 10))
+    docs = await rag.retrieve(q, k=k)
+    return {"query": q, "items": docs, "stats": rag.index_stats()}
+
+
+@app.post("/api/admin/sync/flush")
+async def admin_sync_flush(admin: dict = Depends(require_admin)) -> dict:
+    result = await persistence.flush_outbox()
+    await content_admin.record_audit(admin, "sync.flush", "sync", "outbox", result)
+    return {"result": result, "stats": await persistence.outbox_stats()}
+
+
+@app.get("/api/admin/web-vitals")
+async def admin_web_vitals(admin: dict = Depends(require_admin)) -> dict:
+    return {"items": await _web_vitals_summary()}
+
+
 # ================================================================== static SPA
 
 if settings.static_dir.exists() and (settings.static_dir / "assets").exists():
@@ -1376,7 +2042,8 @@ async def serve_spa(full_path: str):
         except ValueError:
             pass
     if index_file.exists():
-        return FileResponse(index_file)
+        # index.html 不缓存，确保每次都加载最新的 chunk hash
+        return FileResponse(index_file, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
     return JSONResponse({
         "message": "前端尚未构建。请在 frontend 目录执行 npm install && npm run build，或将 STATIC_DIR 指向构建产物目录。",
         "api": "/docs",
