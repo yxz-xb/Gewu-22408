@@ -86,7 +86,7 @@ class Settings:
         # 请求体大小上限（字节）
         self.max_body_bytes = int(os.getenv("MAX_BODY_BYTES", str(256 * 1024)))
 
-        # 管理员引导账号：启动时仅当账号不存在才创建；管理员只能经此或 `python -m app.create_admin` 产生
+        # 以下历史配置项保留以兼容旧环境变量；管理员引导已迁移至 Java 核心服务（ADMIN_USERNAME / ADMIN_PASSWORD）
         self.admin_username = os.getenv("ADMIN_USERNAME", "").strip()
         self.admin_password = os.getenv("ADMIN_PASSWORD", "")
         self.admin_name = os.getenv("ADMIN_NAME", "管理员").strip() or "管理员"
@@ -107,20 +107,10 @@ class Settings:
         return bool(self.wx_appid and self.wx_secret) or (self.wx_dev_mode and not self.is_production)
 
     def production_problems(self) -> list[str]:
-        """生产模式下的不安全配置，非空则拒绝启动。"""
+        """生产模式下的不安全配置，非空则拒绝启动（AI 内部服务仅校验内部密钥）。"""
         problems = []
-        if self.jwt_secret == JWT_SECRET_DEFAULT or len(self.jwt_secret) < 32:
-            problems.append("JWT_SECRET 必须设置为至少 32 位的随机字符串，不能使用默认值")
         if self.internal_key == INTERNAL_KEY_DEFAULT or len(self.internal_key) < 16:
             problems.append("INTERNAL_API_KEY 必须设置为至少 16 位的随机字符串，不能使用默认值")
-        if self.admin_password and len(self.admin_password) < 8:
-            problems.append("ADMIN_PASSWORD 至少 8 位（弱密码只允许在开发环境使用）")
-        if self.wx_dev_mode:
-            problems.append("生产环境必须关闭 WX_DEV_MODE")
-        if bool(self.wx_appid) != bool(self.wx_secret):
-            problems.append("WX_APPID 与 WX_SECRET 需要同时配置")
-        if self.allow_demo_login or self.seed_demo:
-            problems.append("生产环境必须设置 ALLOW_DEMO_LOGIN=false 且 SEED_DEMO=false")
         return problems
 
 
