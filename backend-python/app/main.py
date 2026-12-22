@@ -6,6 +6,7 @@
 - 内容目录（院校 / 路线 / 视频 / 真题）由 Java 服务提供，本服务负责代理与聚合
 """
 import asyncio
+import hmac
 import json
 import logging
 import mimetypes
@@ -23,14 +24,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import ai_engine
+from . import ai_guard
+from . import ai_observability
 from . import content_admin
 from . import metrics
 from . import persistence
 from . import rag
+from . import rag_eval
 from . import practice as pg
 from .auth import (
     create_token, find_user_by_student_id, get_current_user, is_admin, load_user,
-    new_user_document, public_user, require_admin, save_user, verify_password,
+    new_user_document, public_user, require_admin, save_user, verify_password_async,
 )
 from . import db
 from .catalog import catalog
@@ -120,9 +124,19 @@ async def lifespan(app: FastAPI):
     await store.close()
 
 
-app = FastAPI(title="格物 22408 · 学习与 AI 服务", version="1.0.0", lifespan=lifespan)
+app = FastAPI(
+    title="格物 22408 · 学习与 AI 服务",
+    version="1.0.0",
+    lifespan=lifespan,
+    # 生产环境关闭 Swagger / ReDoc / OpenAPI 文档，避免暴露内部接口结构
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
+)
 logging.basicConfig(level=getattr(logging, settings.log_level, logging.INFO), format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("yantu.api")
+
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{4,64}$")
 
 app.add_middleware(
     CORSMiddleware,
@@ -136,15 +150,24 @@ app.add_middleware(
 @app.middleware("http")
 async def request_guard(request: Request, call_next):
     started = time.time()
-    request_id = request.headers.get("X-Request-ID") or new_id("req", 10)
+    incoming_id = (request.headers.get("X-Request-ID") or "").strip()
+    request_id = incoming_id if _REQUEST_ID_RE.match(incoming_id) else new_id("req", 10)
     # 请求体大小上限：防止登录用户写入超大笔记/超长 prompt 打满 Redis 与 LLM 费用
-    if settings.mysql_enabled or True:
+    content_length = request.headers.get("content-length")
+    if content_length:
         try:
-            content_length = request.headers.get("content-length")
-            if content_length and int(content_length) > settings.max_body_bytes:
+            if int(content_length) > settings.max_body_bytes:
                 return JSONResponse({"detail": "请求体过大，请缩短内容后重试"}, status_code=413)
-        except (TypeError, ValueError):
-            pass
+        except ValueError:
+            return JSONResponse({"detail": "无效的 Content-Length 请求头"}, status_code=400)
+    elif request.method in {"POST", "PUT", "PATCH"} and request.url.path.startswith("/api/"):
+        # 缺失 Content-Length（如 chunked 传输）时主动读取并限制大小，防止绕过体积上限
+        try:
+            raw_body = await request.body()
+        except Exception:
+            raw_body = b""
+        if len(raw_body) > settings.max_body_bytes:
+            return JSONResponse({"detail": "请求体过大，请缩短内容后重试"}, status_code=413)
     try:
         response = await call_next(request)
     except Exception:
@@ -468,7 +491,11 @@ async def login(body: LoginIn, request: Request) -> dict:
         and settings.seed_demo
     ):
         user = await ensure_demo()
-    if not user or not verify_password(body.password, user.get("salt", ""), user.get("passwordHash", "")):
+    if not user:
+        # 账号不存在也执行一次等量哈希校验，避免通过响应时间探测学号是否已注册
+        await verify_password_async(body.password, "", "")
+        raise HTTPException(status_code=401, detail="学号或密码不正确")
+    if not await verify_password_async(body.password, user.get("salt", ""), user.get("passwordHash", "")):
         raise HTTPException(status_code=401, detail="学号或密码不正确")
     return _auth_payload(user)
 
@@ -493,10 +520,11 @@ async def me(user: dict = Depends(get_current_user)) -> dict:
 
 
 @app.post("/api/profile/password")
-async def change_password(body: PasswordChangeIn, user: dict = Depends(get_current_user)) -> dict:
+async def change_password(body: PasswordChangeIn, request: Request, user: dict = Depends(get_current_user)) -> dict:
     """修改密码并吊销旧 token：改密后所有已签发的 JWT 立即失效。"""
+    await _rate_limit(request, "password", 10)
     from .auth import set_user_password
-    if not verify_password(body.oldPassword, user.get("salt", ""), user.get("passwordHash", "")):
+    if not await verify_password_async(body.oldPassword, user.get("salt", ""), user.get("passwordHash", "")):
         raise HTTPException(status_code=400, detail="原密码不正确")
     if body.newPassword == body.oldPassword:
         raise HTTPException(status_code=400, detail="新密码不能与原密码相同")
@@ -524,6 +552,8 @@ async def wechat_login(body: WxLoginIn, request: Request) -> dict:
     if uid:
         user = await load_user(uid)
     avatar_url = (body.avatarUrl or "").strip()
+    if avatar_url and not re.match(r"^https?://", avatar_url, re.I):
+        avatar_url = ""
     nickname = (body.nickname or "").strip()
     if not user:
         # 首次微信登录：自动建档为普通用户（无学号），昵称可后续在小程序端修改
@@ -1228,6 +1258,9 @@ async def ai_status(user: dict = Depends(get_current_user)) -> dict:
         "configured": bool(settings.llm_api_key),
         "freeEnabled": settings.free_llm_enabled,
         "mode": "llm" if settings.llm_api_key else ("free-llm" if settings.free_llm_enabled else "local"),
+        "notice": ai_guard.AI_GENERATED_NOTICE,
+        "promptVersion": ai_engine.PROMPT_VERSION,
+        "contentModeration": settings.ai_content_moderation,
     }
 
 @app.post("/api/ai/word")
@@ -1318,7 +1351,12 @@ def _chunk_text(text: str, size: int = 48) -> list[str]:
 
 async def _ai_chat_impl(body: ChatIn, request: Request, user: dict, stream: bool = False):
     await _rate_limit(request, "ai_chat", 30)
-    message = body.message.strip()
+    if settings.ai_content_moderation:
+        message, guard_error = ai_guard.check_user_message(body.message)
+        if guard_error:
+            raise HTTPException(status_code=400, detail=guard_error)
+    else:
+        message = ai_guard.sanitize_input(body.message)
     if not message:
         raise HTTPException(status_code=400, detail="请输入你的问题")
     if len(message) > 2000:
@@ -1356,8 +1394,8 @@ async def _ai_chat_impl(body: ChatIn, request: Request, user: dict, stream: bool
         try:
             user_notes = await list_notes(uid)
             user_wrongs = (await list_wrongs(uid)).get("items", [])
-            # 用户文档向量化同样是 CPU 计算，放到线程池
-            user_docs = await asyncio.to_thread(rag.build_user_docs, user_notes[:80], user_wrongs[:120])
+            # 用户文档按当前 Embedding 提供方异步向量化（远程失败自动退回本地哈希）
+            user_docs = await rag.prepare_user_docs(user_notes[:80], user_wrongs[:120])
         except Exception:
             user_docs = []
         rag_docs = await rag.retrieve(message, k=5, user_docs=user_docs)
@@ -1391,6 +1429,7 @@ async def _ai_chat_impl(body: ChatIn, request: Request, user: dict, stream: bool
             "suggestions": result_meta.get("suggestions", []),
             "sources": result_meta.get("sources", []),
             "rag": bool(rag_docs),
+            "aiGenerated": True,
         }
         await store.r.rpush(msg_key, json.dumps(user_msg, ensure_ascii=False), json.dumps(assistant_msg, ensure_ascii=False))
         session["updatedAt"] = ts
@@ -1400,12 +1439,15 @@ async def _ai_chat_impl(body: ChatIn, request: Request, user: dict, stream: bool
 
     if not stream:
         result = await ai_engine.tutor_answer(message, ctx, history, provider=body.provider or "auto", rag_docs=rag_docs)
-        user_msg, assistant_msg, session2 = await persist(result["reply"], result)
+        reply_text, guard_blocked = ai_guard.guard_model_output(result["reply"])
+        user_msg, assistant_msg, session2 = await persist(reply_text, result)
         return {
-            "sessionId": session_id, "session": session2, "reply": result["reply"],
+            "sessionId": session_id, "session": session2, "reply": reply_text,
             "suggestions": result.get("suggestions", []), "mode": result.get("mode", "local"),
             "provider": result.get("provider", "内置教研知识引擎"),
             "sources": result.get("sources", []), "messages": [user_msg, assistant_msg],
+            "aiGenerated": True, "aiGuardBlocked": guard_blocked,
+            "notice": ai_guard.AI_GENERATED_NOTICE, "promptVersion": ai_engine.PROMPT_VERSION,
         }
 
     async def event_gen():
@@ -1413,9 +1455,17 @@ async def _ai_chat_impl(body: ChatIn, request: Request, user: dict, stream: bool
         rag_sources = ai_engine.format_sources(rag_docs)
         full_text = ""
         meta = {"sessionId": session_id, "mode": "local", "provider": "内置教研知识引擎",
-                "suggestions": suggestions, "sources": rag_sources}
+                "suggestions": suggestions, "sources": rag_sources,
+                "aiGenerated": True, "notice": ai_guard.AI_GENERATED_NOTICE}
         if ai_engine.local_reply_ready(local_reply):
-            full_text = local_reply
+            started = time.perf_counter()
+            full_text, _ = ai_guard.guard_model_output(local_reply)
+            ai_observability.record_call(
+                provider="内置教研知识引擎", mode="local", stream=True, ok=True,
+                latency_ms=(time.perf_counter() - started) * 1000,
+                prompt_text=message, completion_text=full_text,
+                prompt_version=ai_engine.PROMPT_VERSION,
+            )
             yield _sse("meta", meta)
             for piece in _chunk_text(full_text):
                 yield _sse("delta", {"text": piece})
@@ -1429,18 +1479,40 @@ async def _ai_chat_impl(body: ChatIn, request: Request, user: dict, stream: bool
                 meta.update(mode="custom-llm", provider=f"自定义大模型（{settings.llm_model}）")
                 yield _sse("meta", meta)
                 buf: list[str] = []
+                messages = ai_engine._build_messages(message, ctx, history, rag_docs)
+                prompt_text = ai_engine.messages_text(messages)
+                started = time.perf_counter()
+                stream_error = ""
                 try:
-                    messages = ai_engine._build_messages(message, ctx, history, rag_docs)
                     async for delta in ai_engine.llm_stream(messages, timeout=60.0):
                         partial = True
                         buf.append(delta)
                         yield _sse("delta", {"text": delta})
                     candidate = "".join(buf).strip()
                     if ai_engine._valid_reply(candidate):
-                        full_text = candidate
+                        guarded, flagged = ai_guard.guard_model_output(candidate)
+                        if flagged:
+                            # 已流式输出的内容命中违规词：通知前端清空并改发安全提示
+                            yield _sse("reset", {"reason": "content_guard"})
+                            full_text = guarded
+                            meta["aiGuardBlocked"] = True
+                            yield _sse("meta", meta)
+                        else:
+                            full_text = candidate
                         streamed = True
-                except Exception:
+                    else:
+                        stream_error = "empty or invalid reply"
+                        streamed = False
+                except Exception as exc:  # noqa: BLE001
+                    stream_error = str(exc)[:120] or "stream interrupted"
                     streamed = False
+                ai_observability.record_call(
+                    provider=f"自定义大模型（{settings.llm_model}）", mode="custom-llm",
+                    model=settings.llm_model, stream=True, ok=streamed,
+                    latency_ms=(time.perf_counter() - started) * 1000,
+                    prompt_text=prompt_text, completion_text="".join(buf),
+                    error=stream_error, prompt_version=ai_engine.PROMPT_VERSION,
+                )
             if not streamed:
                 if stream_attempted:
                     # 已请求过模型后流式中断或校验失败：不再二次调用模型，直接回退内置教研知识引擎；
@@ -1448,23 +1520,33 @@ async def _ai_chat_impl(body: ChatIn, request: Request, user: dict, stream: bool
                     fb_reply, fb_suggestions = ai_engine.generate_local_reply(message, ctx)
                     if not ai_engine.local_reply_ready(fb_reply):
                         fb_reply = "AI 服务暂时不稳定，请稍后重试；你也可以先查看错题本和视频精讲。"
+                    fb_reply, _ = ai_guard.guard_model_output(fb_reply)
                     meta = {
                         "sessionId": session_id, "mode": "local", "provider": "内置教研知识引擎",
                         "suggestions": fb_suggestions, "sources": rag_sources,
+                        "aiGenerated": True, "notice": ai_guard.AI_GENERATED_NOTICE,
                     }
                     if partial:
                         yield _sse("reset", {"reason": "stream_interrupted"})
                     yield _sse("meta", meta)
                     full_text = fb_reply
+                    started = time.perf_counter()
+                    ai_observability.record_call(
+                        provider="内置教研知识引擎", mode="local", stream=True, ok=True,
+                        fallback=True, latency_ms=(time.perf_counter() - started) * 1000,
+                        prompt_text=message, completion_text=full_text,
+                        prompt_version=ai_engine.PROMPT_VERSION,
+                    )
                     for piece in _chunk_text(full_text):
                         yield _sse("delta", {"text": piece})
                         await asyncio.sleep(0)
                 else:
                     result = await ai_engine.tutor_answer(message, ctx, history, provider=body.provider or "auto", rag_docs=rag_docs)
-                    full_text = result["reply"]
+                    full_text, _ = ai_guard.guard_model_output(result["reply"])
                     meta = {"sessionId": session_id, "mode": result.get("mode", "local"),
                             "provider": result.get("provider", "内置教研知识引擎"),
-                            "suggestions": result.get("suggestions", []), "sources": result.get("sources", rag_sources)}
+                            "suggestions": result.get("suggestions", []), "sources": result.get("sources", rag_sources),
+                            "aiGenerated": True, "notice": ai_guard.AI_GENERATED_NOTICE}
                     yield _sse("meta", meta)
                     for piece in _chunk_text(full_text):
                         yield _sse("delta", {"text": piece})
@@ -1475,6 +1557,8 @@ async def _ai_chat_impl(body: ChatIn, request: Request, user: dict, stream: bool
             "suggestions": meta.get("suggestions", []), "mode": meta.get("mode", "local"),
             "provider": meta.get("provider", "内置教研知识引擎"), "sources": meta.get("sources", []),
             "messages": [user_msg, assistant_msg],
+            "aiGenerated": True, "notice": ai_guard.AI_GENERATED_NOTICE,
+            "promptVersion": ai_engine.PROMPT_VERSION,
         }
         yield _sse("done", done)
 
@@ -1784,13 +1868,14 @@ async def metrics_json(admin: dict = Depends(require_admin)) -> dict:
     snap["webVitals"] = await _web_vitals_summary()
     snap["sync"] = await persistence.outbox_stats()
     snap["rag"] = rag.index_stats()
+    snap["ai"] = ai_observability.snapshot()
     return snap
 
 
 @app.get("/api/metrics/prometheus")
 async def metrics_prometheus(request: Request):
     key = request.headers.get("X-Internal-Key", "")
-    if not settings.internal_key or key != settings.internal_key:
+    if not settings.internal_key or not hmac.compare_digest(key, settings.internal_key):
         raise HTTPException(status_code=403, detail="需要内部采集密钥")
     return PlainTextResponse(metrics.prometheus_text(), media_type="text/plain; version=0.0.4")
 
@@ -1833,6 +1918,7 @@ async def admin_overview(admin: dict = Depends(require_admin)) -> dict:
         },
         "content": {"overrides": len(overrides), "byKind": dict(by_kind)},
         "rag": rag.index_stats(),
+        "ai": ai_observability.snapshot(recent_limit=8),
         "mysql": db.mysql_status(),
         "metrics": {"counters": snap["counters"], "routes": snap["routes"][:12], "uptimeSec": snap["uptimeSec"]},
         "webVitals": await _web_vitals_summary(),
@@ -2019,6 +2105,25 @@ async def admin_sync_flush(admin: dict = Depends(require_admin)) -> dict:
 @app.get("/api/admin/web-vitals")
 async def admin_web_vitals(admin: dict = Depends(require_admin)) -> dict:
     return {"items": await _web_vitals_summary()}
+
+
+@app.get("/api/admin/ai/observability")
+async def admin_ai_observability(recent: int = 20, admin: dict = Depends(require_admin)) -> dict:
+    """LLM 调用观测：成功率、降级、延迟、Token 用量、Prompt 版本与最近调用。"""
+    limit = max(1, min(recent, 60))
+    out = ai_observability.snapshot(recent_limit=limit)
+    out["promptVersion"] = ai_engine.PROMPT_VERSION
+    out["embedding"] = rag.embedding_summary()
+    return out
+
+
+@app.post("/api/admin/rag/eval")
+async def admin_rag_eval(admin: dict = Depends(require_admin)) -> dict:
+    """运行 RAG 检索评测集（Hit@k / MRR / 平均延迟），结果写入审计日志。"""
+    report = await rag_eval.evaluate(k=5)
+    summary = {k: v for k, v in report.items() if k != "rows"}
+    await content_admin.record_audit(admin, "rag.eval", "rag", "default", summary)
+    return report
 
 
 # ================================================================== static SPA

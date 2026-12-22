@@ -49,6 +49,19 @@ class Settings:
         self.dashscope_api_key = os.getenv("DASHSCOPE_API_KEY", "").strip()
         self.dashscope_model = os.getenv("DASHSCOPE_MODEL", "qwen-plus")
 
+        # 向量检索：可插拔 Embedding（auto 时配置了 EMBEDDING_BASE_URL + EMBEDDING_API_KEY 走远程 API，否则本地特征哈希）
+        self.embedding_provider = os.getenv("EMBEDDING_PROVIDER", "auto").strip().lower()
+        self.embedding_base_url = os.getenv("EMBEDDING_BASE_URL", "").strip().rstrip("/")
+        self.embedding_api_key = os.getenv("EMBEDDING_API_KEY", "").strip()
+        self.embedding_model = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small").strip()
+        self.embedding_timeout = float(os.getenv("EMBEDDING_TIMEOUT_SECONDS", "8"))
+        self.embedding_batch_size = max(1, int(os.getenv("EMBEDDING_BATCH_SIZE", "32")))
+        # 混合检索：vector 分数与词法覆盖分数的权重（alpha 越大越偏语义向量），以及是否启用启发式重排
+        self.rag_hybrid_alpha = min(1.0, max(0.0, float(os.getenv("RAG_HYBRID_ALPHA", "0.65"))))
+        self.rag_rerank = _env_bool("RAG_RERANK", True)
+        # AI 内容安全：输入/输出审核与提示词注入检测（默认开启，可按需关闭）
+        self.ai_content_moderation = _env_bool("AI_CONTENT_MODERATION", True)
+
         # MySQL：未配置 MYSQL_HOST 时自动退回仅 Redis（本地快速预览）；Docker 部署默认开启
         self.mysql_host = os.getenv("MYSQL_HOST", "").strip()
         self.mysql_port = int(os.getenv("MYSQL_PORT", "3306"))
@@ -104,6 +117,10 @@ class Settings:
             problems.append("ADMIN_PASSWORD 至少 8 位（弱密码只允许在开发环境使用）")
         if self.wx_dev_mode:
             problems.append("生产环境必须关闭 WX_DEV_MODE")
+        if bool(self.wx_appid) != bool(self.wx_secret):
+            problems.append("WX_APPID 与 WX_SECRET 需要同时配置")
+        if self.allow_demo_login or self.seed_demo:
+            problems.append("生产环境必须设置 ALLOW_DEMO_LOGIN=false 且 SEED_DEMO=false")
         return problems
 
 
