@@ -1,0 +1,20 @@
+# dependencies / build outputs
+node_modules/
+frontend/dist/
+backend-java/target/
+backend-python/.venv/
+__pycache__/
+*.pyc
+
+# local env & secrets
+.env
+.env.local
+*.local
+
+# runtime / temp
+.tmp_token.txt
+backups/
+.playwright-cli/shots/
+*.log
+.DS_Store
+Thumbs.db
