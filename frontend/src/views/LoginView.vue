@@ -2,8 +2,8 @@
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  Lock, KeyRound, GraduationCap, IdCard, ArrowRight, Sparkles, Check, Loader2, AlertCircle,
-  Building2, PlayCircle, FileText, Eye, EyeOff, UserRound,
+  Lock, KeyRound, GraduationCap, IdCard, ArrowRight, ArrowLeft, Sparkles, Check, Loader2, AlertCircle,
+  Building2, PlayCircle, FileText, Eye, EyeOff, UserRound, ShieldCheck,
 } from 'lucide-vue-next'
 import BrandMark from '@/components/BrandMark.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -25,11 +25,27 @@ const showConfirm = ref(false)
 const loading = ref(false)
 const demoLoading = ref(false)
 const error = ref('')
+// 管理员登录：点击「管理员登录」后整个登录面板切换为管理员登录界面
+const adminView = ref(false)
+const adminAccount = ref('')
+const adminPassword = ref('')
+const adminLoading = ref(false)
+const showAdminPwd = ref(false)
 
 const isLogin = computed(() => mode.value === 'login')
 
 function switchMode(next) {
   mode.value = next
+  error.value = ''
+}
+
+function openAdminView() {
+  adminView.value = true
+  error.value = ''
+}
+
+function closeAdminView() {
+  adminView.value = false
   error.value = ''
 }
 
@@ -86,6 +102,30 @@ async function demoLogin() {
     error.value = e.message || '演示账号登录失败，请确认后端服务已启动'
   } finally {
     demoLoading.value = false
+  }
+}
+
+async function adminLogin() {
+  error.value = ''
+  const acc = adminAccount.value.trim()
+  if (!acc || !adminPassword.value) {
+    error.value = '请填写管理员账号和密码'
+    return
+  }
+  adminLoading.value = true
+  try {
+    await auth.login(acc, adminPassword.value)
+    if (!auth.isAdmin) {
+      auth.logout()
+      error.value = '该账号不是管理员，请使用管理员账号登录'
+      return
+    }
+    ui.toast('管理员登录成功')
+    router.replace('/admin')
+  } catch (e) {
+    error.value = e.message || '管理员登录失败，请检查账号和密码'
+  } finally {
+    adminLoading.value = false
   }
 }
 </script>
@@ -151,78 +191,132 @@ async function demoLogin() {
     <section class="login-panel">
       <div class="panel-inner">
         <div class="panel-mobile-brand"><BrandMark :size="38" /></div>
-        <div class="panel-kicker">WELCOME BACK</div>
-        <h2 class="panel-title">{{ isLogin ? '回到你的书桌' : '创建你的备考空间' }}</h2>
-        <p class="panel-sub">{{ isLogin ? '使用学号和密码登录，继续你的学习进度与做题记录。' : '填写学校与学号完成注册，做题记录、笔记与生词本会保存在你的账号下。' }}</p>
 
-        <div class="mode-tabs">
-          <button :class="{ active: isLogin }" type="button" @click="switchMode('login')">登录</button>
-          <button :class="{ active: !isLogin }" type="button" @click="switchMode('register')">注册</button>
-        </div>
+        <!-- 用户登录 / 注册 -->
+        <template v-if="!adminView">
+          <div class="panel-kicker">WELCOME BACK</div>
+          <h2 class="panel-title">{{ isLogin ? '回到你的书桌' : '创建你的备考空间' }}</h2>
+          <p class="panel-sub">{{ isLogin ? '使用学号和密码登录，继续你的学习进度与做题记录。' : '填写学校与学号完成注册，做题记录、笔记与生词本会保存在你的账号下。' }}</p>
 
-        <form class="login-form" @submit.prevent="submit">
-          <div v-if="!isLogin" class="field">
-            <label>姓名 / 昵称</label>
-            <div class="input-icon">
-              <UserRound :size="16" />
-              <input v-model="name" class="input" placeholder="填写你的姓名（显示在个人主页与问候语中）" maxlength="20" autocomplete="name" />
-            </div>
-          </div>
-          <div v-if="!isLogin" class="field">
-            <label>所在学校</label>
-            <div class="input-icon">
-              <GraduationCap :size="16" />
-              <input v-model="school" class="input" placeholder="例如：华中科技大学" maxlength="30" autocomplete="organization" />
-            </div>
-          </div>
-          <div class="field">
-            <label>学号</label>
-            <div class="input-icon">
-              <IdCard :size="16" />
-              <input v-model="studentId" class="input latin-input" placeholder="你的学号" maxlength="20" autocomplete="username" spellcheck="false" />
-            </div>
-          </div>
-          <div class="field">
-            <label>密码</label>
-            <div class="input-icon">
-              <Lock :size="16" />
-              <input v-model="password" class="input pwd-input" :type="showPwd ? 'text' : 'password'" :placeholder="isLogin ? '你的密码' : '至少 6 位'" autocomplete="current-password" />
-              <button class="pwd-toggle" type="button" tabindex="-1" :aria-label="showPwd ? '隐藏密码' : '显示密码'" @click="showPwd = !showPwd">
-                <EyeOff v-if="showPwd" :size="15" /><Eye v-else :size="15" />
-              </button>
-            </div>
-          </div>
-          <div v-if="!isLogin" class="field">
-            <label>确认密码</label>
-            <div class="input-icon">
-              <KeyRound :size="16" />
-              <input v-model="confirmPassword" class="input pwd-input" :type="showConfirm ? 'text' : 'password'" placeholder="再输入一次密码" autocomplete="new-password" />
-              <button class="pwd-toggle" type="button" tabindex="-1" :aria-label="showConfirm ? '隐藏密码' : '显示密码'" @click="showConfirm = !showConfirm">
-                <EyeOff v-if="showConfirm" :size="15" /><Eye v-else :size="15" />
-              </button>
-            </div>
+          <div class="mode-tabs">
+            <button :class="{ active: isLogin }" type="button" @click="switchMode('login')">登录</button>
+            <button :class="{ active: !isLogin }" type="button" @click="switchMode('register')">注册</button>
           </div>
 
-          <transition name="fade">
-            <div v-if="error" class="form-error"><AlertCircle :size="15" /> {{ error }}</div>
-          </transition>
+          <form class="login-form" @submit.prevent="submit">
+            <div v-if="!isLogin" class="field">
+              <label>姓名 / 昵称</label>
+              <div class="input-icon">
+                <UserRound :size="16" />
+                <input v-model="name" class="input" placeholder="填写你的姓名（显示在个人主页与问候语中）" maxlength="20" autocomplete="name" />
+              </div>
+            </div>
+            <div v-if="!isLogin" class="field">
+              <label>所在学校</label>
+              <div class="input-icon">
+                <GraduationCap :size="16" />
+                <input v-model="school" class="input" placeholder="例如：华中科技大学" maxlength="30" autocomplete="organization" />
+              </div>
+            </div>
+            <div class="field">
+              <label>学号</label>
+              <div class="input-icon">
+                <IdCard :size="16" />
+                <input v-model="studentId" class="input latin-input" placeholder="你的学号" maxlength="20" autocomplete="username" spellcheck="false" />
+              </div>
+            </div>
+            <div class="field">
+              <label>密码</label>
+              <div class="input-icon">
+                <Lock :size="16" />
+                <input v-model="password" class="input pwd-input" :type="showPwd ? 'text' : 'password'" :placeholder="isLogin ? '你的密码' : '至少 6 位'" autocomplete="current-password" />
+                <button class="pwd-toggle" type="button" tabindex="-1" :aria-label="showPwd ? '隐藏密码' : '显示密码'" @click="showPwd = !showPwd">
+                  <EyeOff v-if="showPwd" :size="15" /><Eye v-else :size="15" />
+                </button>
+              </div>
+            </div>
+            <div v-if="!isLogin" class="field">
+              <label>确认密码</label>
+              <div class="input-icon">
+                <KeyRound :size="16" />
+                <input v-model="confirmPassword" class="input pwd-input" :type="showConfirm ? 'text' : 'password'" placeholder="再输入一次密码" autocomplete="new-password" />
+                <button class="pwd-toggle" type="button" tabindex="-1" :aria-label="showConfirm ? '隐藏密码' : '显示密码'" @click="showConfirm = !showConfirm">
+                  <EyeOff v-if="showConfirm" :size="15" /><Eye v-else :size="15" />
+                </button>
+              </div>
+            </div>
 
-          <button class="btn btn-primary btn-lg btn-block" type="submit" :disabled="loading">
-            <Loader2 v-if="loading" :size="17" class="spin" />
-            <template v-else>{{ isLogin ? '登录并继续学习' : '注册并开始备考' }} <ArrowRight :size="17" /></template>
+            <transition name="fade">
+              <div v-if="error" class="form-error"><AlertCircle :size="15" /> {{ error }}</div>
+            </transition>
+
+            <button class="btn btn-primary btn-lg btn-block" type="submit" :disabled="loading">
+              <Loader2 v-if="loading" :size="17" class="spin" />
+              <template v-else>{{ isLogin ? '登录并继续学习' : '注册并开始备考' }} <ArrowRight :size="17" /></template>
+            </button>
+          </form>
+
+          <div class="or-line"><span>或</span></div>
+
+          <button class="btn btn-dark btn-lg btn-block demo-btn" :disabled="demoLoading" @click="demoLogin">
+            <Loader2 v-if="demoLoading" :size="17" class="spin" />
+            <Sparkles v-else :size="17" />
+            {{ demoLoading ? '正在准备演示数据…' : '一键体验演示账号' }}
           </button>
-        </form>
+          <p class="demo-hint">演示账号 <b class="latin">202422408</b> · 密码 <b class="latin">22408</b>，含完整做题记录与错题分析</p>
 
-        <div class="or-line"><span>或</span></div>
+          <div class="admin-switch">
+            <button class="admin-link" type="button" @click="openAdminView">
+              <ShieldCheck :size="14" />
+              <span>管理员登录</span>
+              <ArrowRight :size="13" />
+            </button>
+          </div>
 
-        <button class="btn btn-dark btn-lg btn-block demo-btn" :disabled="demoLoading" @click="demoLogin">
-          <Loader2 v-if="demoLoading" :size="17" class="spin" />
-          <Sparkles v-else :size="17" />
-          {{ demoLoading ? '正在准备演示数据…' : '一键体验演示账号' }}
-        </button>
-        <p class="demo-hint">演示账号 <b class="latin">202422408</b> · 密码 <b class="latin">22408</b>，含完整做题记录与错题分析</p>
+          <p class="panel-foot">登录即表示你同意合理使用学习数据；所有做题记录仅用于生成你的个人学情分析。</p>
+        </template>
 
-        <p class="panel-foot">登录即表示你同意合理使用学习数据；所有做题记录仅用于生成你的个人学情分析。</p>
+        <!-- 管理员登录：整个面板切换为独立的管理员登录界面 -->
+        <template v-else>
+          <div class="admin-head-tag"><ShieldCheck :size="13" /> ADMIN CONSOLE</div>
+          <h2 class="panel-title">管理员登录</h2>
+          <p class="panel-sub">仅限管理员进入后台，管理院校分数线、题库、视频与用户。</p>
+
+          <form class="login-form admin-form" @submit.prevent="adminLogin">
+            <div class="field">
+              <label>管理员账号</label>
+              <div class="input-icon">
+                <UserRound :size="16" />
+                <input v-model="adminAccount" class="input latin-input" placeholder="请输入管理员账号" maxlength="20" autocomplete="username" spellcheck="false" />
+              </div>
+            </div>
+            <div class="field">
+              <label>密码</label>
+              <div class="input-icon">
+                <Lock :size="16" />
+                <input v-model="adminPassword" class="input pwd-input" :type="showAdminPwd ? 'text' : 'password'" placeholder="请输入管理员密码" autocomplete="current-password" />
+                <button class="pwd-toggle" type="button" tabindex="-1" :aria-label="showAdminPwd ? '隐藏密码' : '显示密码'" @click="showAdminPwd = !showAdminPwd">
+                  <EyeOff v-if="showAdminPwd" :size="15" /><Eye v-else :size="15" />
+                </button>
+              </div>
+            </div>
+
+            <transition name="fade">
+              <div v-if="error" class="form-error"><AlertCircle :size="15" /> {{ error }}</div>
+            </transition>
+
+            <button class="btn btn-admin btn-lg btn-block" type="submit" :disabled="adminLoading">
+              <Loader2 v-if="adminLoading" :size="17" class="spin" />
+              <template v-else>进入管理后台 <ArrowRight :size="17" /></template>
+            </button>
+          </form>
+
+          <button class="back-link" type="button" @click="closeAdminView">
+            <ArrowLeft :size="14" /> 返回用户登录
+          </button>
+
+          <p class="panel-foot">管理后台操作将被记录到审计日志中。</p>
+        </template>
       </div>
     </section>
   </div>
@@ -359,6 +453,36 @@ async function demoLogin() {
 .mode-tabs button { height: 40px; border-radius: 12px; }
 .login-form .btn-primary { height: 50px; border-radius: 14px; font-size: 14.5px; }
 .demo-btn { height: 48px; border-radius: 14px; }
+
+/* ---------------- 管理员登录切换 ---------------- */
+.admin-switch { margin-top: 18px; border-top: 1px dashed var(--line); padding-top: 14px; text-align: center; }
+.admin-link {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; font-weight: 600; color: var(--ink-3);
+  padding: 7px 16px; border-radius: 10px;
+  transition: color 0.2s, background 0.2s;
+}
+.admin-link:hover { color: var(--primary-dark); background: var(--primary-soft); }
+.admin-head-tag {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-family: var(--font-latin); font-size: 10.5px; font-weight: 800; letter-spacing: 0.14em;
+  color: #e8eef5; background: linear-gradient(135deg, #2b3a4a, #1b2938);
+  padding: 5px 11px; border-radius: 99px;
+}
+.admin-form { margin-top: 26px; }
+.btn-admin {
+  height: 50px; border-radius: 14px; font-size: 14.5px; font-weight: 600;
+  background: linear-gradient(135deg, #2b3a4a, #1b2938);
+  color: #e8eef5; border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.btn-admin:hover { transform: translateY(-1px); box-shadow: 0 12px 26px -14px rgba(27, 41, 56, 0.65); }
+.btn-admin:disabled { opacity: 0.6; transform: none; }
+.back-link {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin-top: 18px; font-size: 12.5px; font-weight: 600; color: var(--ink-3);
+  padding: 6px 10px; border-radius: 9px; transition: color 0.2s, background 0.2s;
+}
+.back-link:hover { color: var(--ink); background: var(--surface-3); }
 .float-card { border-radius: 22px; backdrop-filter: blur(8px); }
 .login-art::after {
   content: "";

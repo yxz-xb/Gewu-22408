@@ -3,7 +3,7 @@ import { computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   LayoutDashboard, Building2, Route as RouteIcon, PlayCircle, FileText, NotebookPen, Sparkles,
-  UserRound, LogOut, Search, Menu, X, ChevronRight, CalendarDays, ClipboardList,
+  UserRound, LogOut, Search, Menu, X, ChevronRight, CalendarDays, ClipboardList, ShieldCheck,
 } from 'lucide-vue-next'
 import BrandMark from '@/components/BrandMark.vue'
 import GlobalSearch from '@/components/GlobalSearch.vue'
@@ -36,6 +36,14 @@ const navGroups = [
     ],
   },
 ]
+
+const visibleNavGroups = computed(() => {
+  if (!auth.isAdmin) return navGroups
+  return [
+    ...navGroups,
+    { label: '管理', items: [{ title: '管理后台', to: '/admin', icon: ShieldCheck }] },
+  ]
+})
 
 const pageTitle = computed(() => route.meta.title || '学习总览')
 const kicker = computed(() => route.meta.kicker || 'Overview')
@@ -94,7 +102,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       </div>
 
       <nav class="side-nav">
-        <div v-for="group in navGroups" :key="group.label" class="nav-group">
+        <div v-for="group in visibleNavGroups" :key="group.label" class="nav-group">
           <div class="nav-label">{{ group.label }}</div>
           <router-link
             v-for="item in group.items" :key="item.to" :to="item.to"

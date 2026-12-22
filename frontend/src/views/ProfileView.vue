@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   UserRound, Target, CalendarDays, Clock3, Flame, BookOpen, FileText, NotebookPen, BookMarked,
   Save, Download, LogOut, Loader2, GraduationCap, Bell, Volume2, Timer, Palette, AlertCircle, Check,
-  Trophy, Sparkles, Route as RouteIcon, ShieldCheck, ChevronRight, IdCard,
+  Trophy, Sparkles, Route as RouteIcon, ShieldCheck, ChevronRight, IdCard, KeyRound,
 } from 'lucide-vue-next'
 import api from '@/api'
 import { useAuthStore } from '@/stores/auth'
@@ -28,6 +28,11 @@ const stats = ref({})
 const subjects = ref([])
 const daysToExam = ref(0)
 const savedAt = ref('')
+
+// 改密
+const pwdOpen = ref(false)
+const pwdForm = reactive({ oldPassword: '', newPassword: '', confirm: '' })
+const pwdSaving = ref(false)
 
 const COLORS = ['#C9502C', '#2E6B57', '#3D5A80', '#B8832C', '#8A5A9E', '#A8583E']
 
@@ -131,6 +136,38 @@ async function exportData() {
 function logout() {
   auth.logout()
   router.replace('/login')
+}
+
+async function changePassword() {
+  if (pwdSaving.value) return
+  if (!pwdForm.oldPassword || !pwdForm.newPassword) {
+    ui.toast('请填写原密码和新密码', 'error')
+    return
+  }
+  if (pwdForm.newPassword.length < 6) {
+    ui.toast('新密码至少 6 位', 'error')
+    return
+  }
+  if (pwdForm.newPassword !== pwdForm.confirm) {
+    ui.toast('两次输入的新密码不一致', 'error')
+    return
+  }
+  pwdSaving.value = true
+  try {
+    const res = await api.post('/profile/password', {
+      oldPassword: pwdForm.oldPassword,
+      newPassword: pwdForm.newPassword,
+    })
+    // 改密后旧 token 全部失效，用新 token 重登
+    if (res?.token) auth.setSession({ token: res.token, user: auth.user })
+    pwdOpen.value = false
+    pwdForm.oldPassword = pwdForm.newPassword = pwdForm.confirm = ''
+    ui.toast('密码已修改，旧登录已失效')
+  } catch (e) {
+    ui.toast(e.message || '修改密码失败', 'error')
+  } finally {
+    pwdSaving.value = false
+  }
 }
 
 function onBeforeUnload(e) {
@@ -369,6 +406,31 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload)
               <span class="ai-main"><b>打开生词本</b><small>复习英语阅读中收藏的词汇</small></span>
               <ChevronRight :size="16" />
             </button>
+            <button class="account-item" @click="pwdOpen = !pwdOpen">
+              <span class="ai-ico"><KeyRound :size="18" /></span>
+              <span class="ai-main"><b>修改登录密码</b><small>改密后所有旧登录立即失效</small></span>
+              <ChevronRight :size="16" class="acc-chevron" :class="{ open: pwdOpen }" />
+            </button>
+            <div v-if="pwdOpen" class="pwd-panel">
+              <div class="field">
+                <label>原密码</label>
+                <input v-model="pwdForm.oldPassword" type="password" class="input" placeholder="输入当前密码" autocomplete="current-password" />
+              </div>
+              <div class="field">
+                <label>新密码</label>
+                <input v-model="pwdForm.newPassword" type="password" class="input" placeholder="至少 6 位" autocomplete="new-password" />
+              </div>
+              <div class="field">
+                <label>确认新密码</label>
+                <input v-model="pwdForm.confirm" type="password" class="input" placeholder="再输入一次新密码" autocomplete="new-password" />
+              </div>
+              <div class="pwd-actions">
+                <button class="btn btn-soft" @click="pwdOpen = false">取消</button>
+                <button class="btn btn-primary" :disabled="pwdSaving" @click="changePassword">
+                  <Loader2 v-if="pwdSaving" :size="15" class="spin" /> 确认修改
+                </button>
+              </div>
+            </div>
             <button class="account-item danger" @click="logout">
               <span class="ai-ico"><LogOut :size="18" /></span>
               <span class="ai-main"><b>退出登录</b><small>当前账号：{{ user.studentId || '未登录' }}</small></span>
@@ -473,6 +535,12 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload)
 .account-item > svg { color: var(--muted); flex: none; }
 .account-item.danger .ai-ico { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
 .account-item.danger .ai-main b { color: var(--danger); }
+.acc-chevron { transition: transform 0.2s var(--ease); }
+.acc-chevron.open { transform: rotate(90deg); }
+.pwd-panel { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 13px; border: 1px dashed var(--line); background: var(--surface-2); margin-left: 4px; }
+.pwd-panel .field { display: flex; flex-direction: column; gap: 5px; }
+.pwd-panel label { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.pwd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
 .save-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--line); flex-wrap: wrap; }
 
 @media (max-width: 1080px) {

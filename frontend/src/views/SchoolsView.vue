@@ -22,6 +22,12 @@ const loading = ref(true)
 const error = ref('')
 const data = ref({ items: [], total: 0, facets: { regions: [], levels: [], tiers: [] }, stats: {}, targetIds: [] })
 const filters = reactive({ keyword: '', region: '', level: '', tier: '', sort: 'default' })
+function photoSrcset(photo) {
+  if (!photo) return ''
+  const small = photo.replace(/\.webp$/, '-480.webp')
+  return `${small} 480w, ${photo} 800w`
+}
+
 const viewMode = ref('card')
 const selected = ref(null)
 const modalOpen = ref(false)
@@ -269,9 +275,9 @@ onBeforeUnmount(() => {
 
     <!-- Card view -->
     <div v-else-if="viewMode === 'card'" class="school-grid">
-      <article v-for="s in data.items" :key="s.id" class="school-card card card-hover" @click="openSchool(s.id)">
+      <article v-for="(s, index) in data.items" :key="s.id" class="school-card card card-hover" @click="openSchool(s.id)">
         <div class="sc-photo">
-          <img v-if="s.photo" :src="s.photo" :alt="`${s.name}校园实景`" loading="lazy" @error="hidePhoto" />
+          <img v-if="s.photo" :src="s.photo" :srcset="photoSrcset(s.photo)" sizes="(max-width: 640px) 92vw, (max-width: 1100px) 46vw, 320px" width="800" height="503" :loading="index < 4 ? 'eager' : 'lazy'" :fetchpriority="index < 2 ? 'high' : 'auto'" decoding="async" :alt="`${s.name}校园实景`" @error="hidePhoto" />
           <div class="sc-photo-mask" />
           <div class="sc-photo-top">
             <div class="row gap-6 wrap">
@@ -382,7 +388,7 @@ onBeforeUnmount(() => {
             </div>
             <template v-else>
               <div class="sm-hero">
-                <img v-if="selected.photo" :src="selected.photo" :alt="`${selected.name}校园实景`" @error="hidePhoto" />
+                <img v-if="selected.photo" :src="selected.photo" :srcset="photoSrcset(selected.photo)" sizes="(max-width: 900px) 92vw, 760px" width="800" height="503" decoding="async" :alt="`${selected.name}校园实景`" @error="hidePhoto" />
                 <div class="sm-hero-mask" />
                 <div class="sm-hero-top">
                   <span class="badge on-photo" :class="LEVEL_BADGE[selected.level]?.cls">{{ selected.level }}</span>

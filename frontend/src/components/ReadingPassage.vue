@@ -24,13 +24,13 @@ const vocabMap = computed(() => {
 
 const paragraphs = computed(() => (props.passage?.paragraphs || []).map((para, pi) => {
   const tokens = []
-  const regex = /([A-Za-z][A-Za-z'’\-]*)/g
+  const regex = /([A-Za-z][A-Za-z'’-]*)/g
   let last = 0
   let m
   let wi = 0
   while ((m = regex.exec(para.en)) !== null) {
     if (m.index > last) tokens.push({ type: 'text', text: para.en.slice(last, m.index), id: `t-${pi}-${tokens.length}` })
-    const clean = m[1].replace(/^['’\-]+|['’\-]+$/g, '')
+    const clean = m[1].replace(/^['’-]+|['’-]+$/g, '')
     tokens.push({
       type: 'word', text: m[1], clean, id: `w-${pi}-${wi}`, key: `w-${pi}-${wi}`,
       hasDef: Boolean(vocabMap.value[clean.toLowerCase()]),

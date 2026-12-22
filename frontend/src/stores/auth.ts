@@ -1,20 +1,29 @@
 import { defineStore } from 'pinia'
 import api, { getToken, setToken } from '@/api'
+import type { AuthPayload, User } from '@/types'
+
+interface AuthState {
+  token: string
+  user: User | null
+  ready: boolean
+  loading: boolean
+}
 
 export const useAuthStore = defineStore('auth', {
-  state: () => ({
+  state: (): AuthState => ({
     token: getToken(),
     user: null,
     ready: false,
     loading: false,
   }),
   getters: {
-    isLoggedIn: (state) => Boolean(state.token && state.user),
-    initial: (state) => (state.user?.name || '同').slice(0, 1),
-    displayName: (state) => state.user?.name || '同学',
+    isLoggedIn: (state): boolean => Boolean(state.token && state.user),
+    isAdmin: (state): boolean => state.user?.role === 'admin',
+    initial: (state): string => (state.user?.name || '同').slice(0, 1),
+    displayName: (state): string => state.user?.name || '同学',
   },
   actions: {
-    setSession(payload) {
+    setSession(payload: AuthPayload) {
       this.token = payload.token
       this.user = payload.user
       setToken(payload.token)
@@ -25,7 +34,7 @@ export const useAuthStore = defineStore('auth', {
       this.loading = true
       try {
         if (this.token) {
-          this.user = await api.get('/auth/me')
+          this.user = await api.get<User>('/auth/me')
         } else {
           this.user = null
         }
@@ -39,18 +48,18 @@ export const useAuthStore = defineStore('auth', {
       }
       return this.user
     },
-    async login(studentId, password) {
-      const payload = await api.post('/auth/login', { studentId, password })
+    async login(studentId: string, password: string) {
+      const payload = await api.post<AuthPayload>('/auth/login', { studentId, password })
       this.setSession(payload)
       return payload.user
     },
-    async register(payload) {
-      const data = await api.post('/auth/register', payload)
+    async register(payload: { name: string; school: string; studentId: string; password: string }) {
+      const data = await api.post<AuthPayload>('/auth/register', payload)
       this.setSession(data)
       return data.user
     },
     async demo() {
-      const payload = await api.post('/auth/demo')
+      const payload = await api.post<AuthPayload>('/auth/demo')
       this.setSession(payload)
       return payload.user
     },
@@ -62,13 +71,13 @@ export const useAuthStore = defineStore('auth', {
     async refresh() {
       if (!this.token) return null
       try {
-        this.user = await api.get('/auth/me')
+        this.user = await api.get<User>('/auth/me')
       } catch {
         /* keep previous user */
       }
       return this.user
     },
-    setUser(user) {
+    setUser(user: User) {
       this.user = user
     },
   },

@@ -121,7 +121,7 @@ watch(() => ui.searchOpen, async (open) => {
           <div class="gs-body">
             <template v-if="!hasQuery">
               <div class="gs-label">快速前往</div>
-              <button v-for="(q, i) in quickLinks" :key="q.title" class="gs-item" @click="go(q)">
+              <button v-for="q in quickLinks" :key="q.title" class="gs-item" @click="go(q)">
                 <span class="gs-item-icon"><component :is="q.icon" :size="17" /></span>
                 <span class="gs-item-text">
                   <span class="gs-item-title">{{ q.title }}</span>
