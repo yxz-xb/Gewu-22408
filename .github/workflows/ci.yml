@@ -41,41 +41,6 @@ jobs:
           REDIS_URL: memory://
           FREE_LLM_ENABLED: "false"
 
-  python-mysql:
-    runs-on: ubuntu-latest
-    services:
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_ROOT_PASSWORD: ci-root-pass
-          MYSQL_DATABASE: yantu_ci_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci-root-pass --silent"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-          --health-start-period 20s
-    defaults:
-      run:
-        working-directory: backend-python
-    env:
-      REDIS_URL: memory://
-      FREE_LLM_ENABLED: "false"
-      MYSQL_HOST: 127.0.0.1
-      MYSQL_PORT: "3306"
-      MYSQL_USER: root
-      MYSQL_PASSWORD: ci-root-pass
-      MYSQL_DATABASE: yantu_ci_test
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - run: pip install -r requirements.txt
-      - run: python -m unittest discover -s tests -p "test_mysql_integration.py" -v
-
   java-build:
     runs-on: ubuntu-latest
     defaults:
@@ -112,13 +77,21 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     env:
-      REDIS_URL: redis://localhost:6379/0
+      REDIS_URL: redis://127.0.0.1:6379/0
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: "6379"
       JAVA_BASE_URL: http://127.0.0.1:8080
-      INTERNAL_API_KEY: ci-internal-key-e2e
+      AI_SERVICE_URL: http://127.0.0.1:8001
+      INTERNAL_API_KEY: ci-internal-key-e2e-0123456789
       JWT_SECRET: ci-jwt-secret-for-e2e-only-0123456789abcdef
+      APP_ENV: development
       CORS_ORIGINS: http://127.0.0.1:8000
       SEED_DEMO: "true"
       ALLOW_DEMO_LOGIN: "true"
+      ADMIN_USERNAME: e2e_admin
+      ADMIN_PASSWORD: e2eAdmin123
+      E2E_ADMIN_USERNAME: e2e_admin
+      E2E_ADMIN_PASSWORD: e2eAdmin123
       FREE_LLM_ENABLED: "false"
       PYTHONUNBUFFERED: "1"
     steps:
@@ -146,7 +119,7 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: npm run build
-      - name: Build Java catalog service
+      - name: Build Java core service
         working-directory: backend-java
         run: mvn -q -B package -DskipTests
       - name: Install Python dependencies
@@ -154,13 +127,13 @@ jobs:
 
       - name: Start backend and run Playwright E2E
         run: |
-          java -jar backend-java/target/catalog-service-1.0.0.jar > java.log 2>&1 &
-          echo $! > /tmp/java.pid
-          (cd backend-python && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > ../python.log 2>&1) &
+          (cd backend-python && python -m uvicorn app.ai_main:app --host 127.0.0.1 --port 8001 > ../python.log 2>&1) &
           echo $! > /tmp/python.pid
+          java -jar backend-java/target/catalog-service-1.0.0.jar --server.port=8000 --app.static-dir=frontend/dist > java.log 2>&1 &
+          echo $! > /tmp/java.pid
           cleanup() { kill "$(cat /tmp/java.pid)" "$(cat /tmp/python.pid)" 2>/dev/null || true; }
           trap cleanup EXIT
-          for i in $(seq 1 45); do
+          for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8000/api/health 2>/dev/null | grep -q '"java":true'; then
               break
             fi

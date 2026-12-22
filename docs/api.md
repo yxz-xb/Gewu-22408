@@ -1,104 +1,135 @@
-# API 说明
+# API 文档
 
-- 主服务 Base URL：`/api`（默认 `http://127.0.0.1:8000/api`）
-- 鉴权：除 `/api/auth/register`、`/api/auth/login`、`/api/auth/demo`、`/api/auth/wechat`、`/api/health`、`/api/metrics/web-vitals`、`/api/taxonomy`（401 探测）、静态站点外，均需 `Authorization: Bearer <JWT>`。
-- 响应格式：JSON；出错时 `{ "detail": "..." }`；429 表示触发频率限制。
-- Java 内容服务仅供 Python 内部调用，需 `X-Internal-Key`/`INTERNAL_API_KEY`，不直接对公网开放。
+所有对公接口统一由 Java 核心服务提供，基础路径 `/api`，响应为 JSON（SSE 除外）。除标注「公开」的接口外均需请求头 `Authorization: Bearer <token>`；管理员接口需要 `role=admin`。错误响应统一为 `{"detail": "错误信息"}`。
 
-## 认证与用户
+## 1. 认证与个人
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/auth/register` | 公开 | `{school, studentId, password, name?}`；学号 4–20 位字母数字 `_-`；密码 ≥ 6 位；恒为普通用户 |
+| POST | `/api/auth/login` | 公开 | `{studentId, password}`；返回 `{token, user}`；含演示账号分支 |
+| POST | `/api/auth/demo` | 公开 | 演示账号登录（受 `ALLOW_DEMO_LOGIN` / `SEED_DEMO` 控制） |
+| POST | `/api/auth/wechat` | 公开 | `{code, nickname?, avatarUrl?, devId?}`；jscode2session 登录 / 自动建档 |
+| GET | `/api/auth/me` | 登录 | 当前用户（含 `initial`、`wechatBound`）与 `stats` |
+| PUT | `/api/profile` | 登录 | 更新 `name/school/bio/avatarColor/targetMajor/targetSchoolId/examYear/examDate/dailyGoalMinutes/weeklyGoalQuestions/preferences` |
+| POST | `/api/profile/password` | 登录 | `{oldPassword, newPassword}`；改密后令牌版本 +1，返回新 `token` |
+| GET | `/api/profile/export` | 登录 | 导出用户、做题、笔记、生词、路线 / 视频进度、活动、错题 |
+| GET | `/api/health` | 公开 | 生产：`status/redis/redisMode/mysql{enabled,connected}/java/llm`；开发额外含 `mysql/sync/rag/freeLlm/aiProvider` |
+
+## 2. 内容目录
+
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/auth/register` | 注册：`school`、`studentId`、`password`、可选 `name` |
-| POST | `/auth/login` | 学号 + 密码登录（管理员使用同一接口，账号由 `.env` 引导或 CLI 创建） |
-| POST | `/auth/demo` | 演示账号登录（可用 `ALLOW_DEMO_LOGIN=false` 关闭；演示账号固定为普通用户） |
-| POST | `/auth/wechat` | 微信小程序登录：`code`、可选 `nickname`/`avatarUrl`/`devId`；开发环境且未配置 `WX_APPID/WX_SECRET` 或 `WX_DEV_MODE=true` 时使用 `dev_` 前缀降级 openid（生产环境禁用） |
-| GET | `/auth/me` | 当前用户信息（含统计） |
-| PUT | `/profile` | 更新姓名/学校/目标院校/备考日期等 |
-| POST | `/profile/password` | 修改密码（`oldPassword`/`newPassword`），旧 token 立即失效并返回新 token |
+| GET | `/api/taxonomy` | 学科、408 子科目与目录统计 |
+| GET | `/api/schools` | 查询参数 `keyword/region/level/tier/exam/featured/sort`；返回 `items/total/facets/stats/targetIds/targetSchoolId`，每条含 `isTarget/isPrimaryTarget` |
+| GET | `/api/schools/{id}` | 院校详情（含历史趋势 `trend`、收藏标记） |
+| POST | `/api/schools/{id}/target` | `{action: "toggle"|"add"|"remove"}`；返回目标院校列表与主目标 |
+| GET | `/api/routes` / `/api/routes/{trackId}` | 学习路线及个人 `progress`（`doneNodeIds/doneCount/totalNodes/percent`） |
+| POST | `/api/progress/routes/toggle` | `{nodeId, done}`；返回该路线最新进度 |
+| GET | `/api/videos` | 查询参数 `subject/difficulty/keyword`；返回 `items/total/stats/courses/meta/completedIds`，每条含 `progress` |
+| GET | `/api/videos/{id}` | 视频详情（含图文脚本 `scenes`、课程元数据、课后题（不含答案）与 `progress`）；支持 `course-{courseId}-p{page}` 原课讲次 |
+| POST | `/api/videos/{id}/quiz` | `{answers: {qid: 答案}, minutes?}`；返回判分结果、逐题分析、进度与错题收录 |
+| GET | `/api/papers` | 查询参数 `subject/year/keyword`；返回 `items/total/facets/stats`，每条含 `attemptsCount/lastAttempt/bestScore/bestScoreRate` |
+| GET | `/api/papers/{paperId}` | 试卷详情（不含答案与解析）与个人作答统计 |
+| GET | `/api/search?q=` | 全局搜索：院校 / 路线 / 视频 / 试卷 / 笔记 |
+| GET | `/api/glossary?word=` | 英语词表查询 |
 
-## 学习内容（经 Python 代理 Java）
+## 3. 做题与错题本
+
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/taxonomy` | 学科、子科目与全局统计 |
-| GET | `/schools` | 院校列表：`keyword/region/level/tier/sort` |
-| GET | `/schools/{id}` | 院校详情（含 2024—2026 参考线、特色、简介） |
-| POST | `/schools/{id}/target` | 加入/移出目标院校 |
-| GET | `/routes`、`/routes/{id}` | 学习路线与阶段大纲 |
-| GET | `/videos` | 视频精讲、课程章节（`chapters`）与精选课时 |
-| GET | `/videos/{id}` | 视频详情（`v-ds-01` 或 `course-<courseId>-p<page>`），返回 scenes/quiz |
-| POST | `/videos/{id}/quiz` | 提交课后练习，判分并将错题写入错题本 |
-| GET | `/papers` | 真题列表（筛选：科目/年份/关键词） |
-| GET | `/papers/{id}` | 试卷详情（题目、阅读文章） |
-| GET | `/search` | 全局搜索（院校/课程/试卷/考点） |
-| GET | `/glossary` | 术语词典查询 |
+| POST | `/api/practice/start` | `{paperId, mode: "paper"|"single", questionId?}`；复用 5 分钟内有效进行中记录（`resumed: true`） |
+| POST | `/api/practice/{attemptId}/submit` | `{answers, elapsedSec?}`；服务端判分并返回 `attempt/result/passages/resumed` |
+| GET | `/api/practice/attempts` | 查询参数 `subject/limit`；返回做题摘要列表（单题包含 `isCorrect`） |
+| GET | `/api/practice/attempts/{attemptId}` | 作答详情、结果、文章与试卷元信息 |
+| GET | `/api/wrongs` | 查询参数 `subject/q/type/difficulty/mastered/sort`；返回 `items/total/stats/typeNames/sortedBy/source` |
+| GET | `/api/wrongs/{questionId}` | 错题详情 `{item}` |
+| POST | `/api/wrongs/{questionId}/redo` | `{answer, elapsedSec?}`；即时判分并更新掌握度 |
+| PATCH | `/api/wrongs/{questionId}` | `{mastered?, note?}` |
+| DELETE | `/api/wrongs/{questionId}` | 删除错题 |
 
-## 练习与错题
+## 4. 笔记、生词本与仪表盘
+
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/practice/start` | 开始套卷/逐题练习（`mode: paper|single`） |
-| POST | `/practice/{attemptId}/submit` | 提交答案，返回判分、解析与 AI 分析 |
-| GET | `/practice/attempts` | 历史记录（支持 `subject/limit`） |
-| GET | `/practice/attempts/{attemptId}` | 单次报告详情 |
-| GET | `/wrongs` | 错题本列表（科目/题型/难度/掌握状态/排序） |
-| GET | `/wrongs/{questionId}` | 单条错题详情 |
-| PATCH | `/wrongs/{questionId}` | 更新掌握状态 / 备注 |
-| DELETE | `/wrongs/{questionId}` | 从错题本移除 |
-| POST | `/wrongs/{questionId}/redo` | 错题独立重做（计时、判分并更新统计） |
+| GET | `/api/notes` | 查询参数 `subject/q/sourceType`；返回 `items/total/allTotal/bySubject` |
+| POST | `/api/notes` | `{title, subject, content, tags?, source?}` |
+| GET/PUT/DELETE | `/api/notes/{id}` | 笔记详情 / 更新 / 删除 |
+| GET | `/api/vocab` | 查询参数 `status/q`；返回 `items/stats` |
+| POST | `/api/vocab` | `{word, meaning?, phonetic?, pos?, example?, source?}`；缺释义时查词表 / Python 兜底 |
+| POST | `/api/vocab/review` | `{word, known}`；三档掌握度推进 |
+| PATCH | `/api/vocab/{word}` | 修改 `status/meaning/phonetic/example` |
+| DELETE | `/api/vocab/{word}` | 删除生词 |
+| GET | `/api/dashboard` | 用户信息、`daysToExam`、`stats`、`today`、`plan`、`weekly`、`subjects`、`recentAttempts`、`recommendedVideos`、`weakPoints/weakDirections`、`aiTip` |
+| POST | `/api/dashboard/plan/toggle` | `{taskId}` |
 
-## 笔记、生词与 AI
+## 5. AI 接口（Java 网关 → Python 内部 AI 服务）
+
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET/POST | `/notes`、`/notes/{id}` PUT/DELETE | 个人笔记（Markdown） |
-| GET/POST | `/vocab`、`/vocab/{word}` PATCH/DELETE、`/vocab/review` | 生词本与卡片复习 |
-| POST | `/ai/word` | 查词：返回常用释义、文中释义、是否在生词本；`record:true` 时收藏 |
-| GET | `/ai/status` | AI 状态与可用模型列表 |
-| POST | `/ai/chat` | AI 问答（`provider: auto|doubao|qwen|kilo`） |
-| GET/POST | `/ai/sessions` 等 | AI 会话与历史消息 |
-| GET | `/dashboard` | 学习总览数据 |
-| GET | `/export` | 导出个人学习数据 |
+| GET | `/api/ai/status` | AI 模式、Provider 摘要、内容标识、Prompt 版本、RAG 索引统计 |
+| GET | `/api/ai/sessions` | 当前用户会话列表（含 `messageCount`） |
+| GET | `/api/ai/sessions/{sid}` | 会话与消息列表 |
+| DELETE | `/api/ai/sessions/{sid}` | 删除会话与消息 |
+| POST | `/api/ai/chat` | `{message, sessionId?, provider?}`；返回 `sessionId/reply/suggestions/mode/provider/sources/messages/notice/promptVersion` |
+| POST | `/api/ai/chat/stream` | 同上，返回 `text/event-stream`；事件 `meta` / `delta` / `reset` / `done` |
+| POST | `/api/ai/micro-lesson` | `{paperId, questionId}`；返回微课脚本（Java 本地生成） |
+| POST | `/api/ai/word` | `{word, paperId?, passageId?, record?}`；返回释义、常用释义、来源、生词本状态 |
 
-> 完整接口以 `backend-python/app/main.py` 中的 FastAPI 路由为准（约 49 个）；开发环境可访问 `/docs`（Swagger UI）。
+AI 问答限流 30 次/分钟，AI 查词 120 次/分钟；输入超长或命中护栏返回 400。
 
-## AI 问答（RAG + SSE）
+## 6. 管理后台（`role=admin`）
+
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/ai/chat` | 同步问答；返回 `reply`、`sources`（RAG 来源）、`mode`、`provider`、`suggestions`、`messages`，以及合规字段 `aiGenerated`、`notice`、`promptVersion`（输出被审核拦截时含 `aiGuardBlocked`） |
-| POST | `/ai/chat/stream` | SSE 流式问答；事件 `meta`（模式/来源/建议，含 `aiGenerated`/`notice`）→ `delta`（`{text}` 增量）→ 可选 `reset`（`{reason}`，上游流中断或内容命中审核时通知客户端清空）→ `done`（完整结果、会话信息、`notice`/`promptVersion`）。上游流失败后只降级本地教研引擎一次，不会二次调用大模型 |
-| GET | `/ai/status` | AI 状态与可用模型，含 `notice`、`promptVersion`、`contentModeration` 开关 |
-| GET | `/ai/sessions`、`/ai/sessions/{id}` | 会话历史（助手消息保留 `sources` 与 `rag` 标记） |
+| GET | `/api/admin/overview` | `users/data/content/rag/ai/mysql/metrics/webVitals/recentAudit` |
+| GET | `/api/admin/users` | 查询参数 `q/role/limit`；含笔记 / 生词统计 |
+| PATCH | `/api/admin/users/{uid}` | `{role: "admin"|"user"}`；不可取消自己；写入审计 |
+| GET | `/api/admin/papers/{paperId}` | 管理员试卷完整详情（含答案、题目覆盖标记） |
+| GET | `/api/admin/overrides` | 内容覆盖列表（可按 `kind` 过滤） |
+| GET | `/api/admin/audit-logs` | 审计日志（最新在前） |
+| PATCH | `/api/admin/schools/{id}` | `{patch, deleted?}`；字段白名单与类型校验；返回合并后的院校与覆盖记录 |
+| DELETE | `/api/admin/schools/{id}/override` | 重置院校覆盖 |
+| PATCH | `/api/admin/papers/{paperId}/questions/{qid}` | 题目补丁（支持软删除） |
+| DELETE | `/api/admin/papers/{paperId}/questions/{qid}/override` | 重置题目覆盖 |
+| PATCH | `/api/admin/videos/{id}` / DELETE `/api/admin/videos/{id}/override` | 视频补丁 / 重置 |
+| POST | `/api/admin/rag/rebuild` | 重建 RAG 索引并写审计 |
+| POST | `/api/admin/rag/eval` | 运行 RAG 评测集（Hit@k / MRR）并写审计 |
+| GET | `/api/admin/rag/query?q=&k=` | RAG 检索调试 |
+| POST | `/api/admin/sync/flush` | 手动重放 outbox |
+| GET | `/api/admin/web-vitals` | Web Vitals 汇总 |
+| GET | `/api/admin/ai/observability?recent=` | LLM 调用观测 |
+| GET | `/api/metrics` | 进程内指标 + Web Vitals + 同步 + RAG + AI 观测 |
+| GET | `/api/metrics/prometheus` | Prometheus 文本（需 `X-Internal-Key`） |
 
-> `sources` 每项包含 `type`（`question|video|knowledge|note|wrong`）、`title`、`snippet`、`url`（可直接跳转到题目练习 / 视频详情 / 笔记 / 错题重做）、`score`。检索范围：2754 道真题、20 节精讲、27 条知识点，以及当前用户的笔记与错题本。
->
-> 检索采用“可插拔 Embedding + 向量/词法混合检索 + 启发式重排”：未配置 `EMBEDDING_BASE_URL`/`EMBEDDING_API_KEY` 时使用本地特征哈希（512 维）；配置后调用 OpenAI 兼容 `/embeddings`，失败自动降级哈希并计入 `embedding_fallback_total`。输入命中提示词注入或违规短语返回 400。
+### 内容补丁白名单
 
-## 管理后台（需 `role=admin`，普通用户返回 403）
+- **school**：`name/province/city/level/tier/program/college/score2026/scoreLines/singleLine2026/enrollCount/ratio/tags/description/features/website/isFeatured/exam/code`
+- **question**：`stem/options/answer/explanation/difficulty/knowledgePoints/module/section/score/videoId/type/acceptedAnswers/scorePoints`
+- **video**：`title/instructor/instructorTag/difficulty/durationMin/durationLabel/summary/description/tags/highlights/rating/learners`
+
+## 7. 内部接口
+
+### Python AI 服务（仅容器内网 8001，需 `X-Internal-Key`）
+
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/admin/overview` | 运营概览：用户/角色、MySQL 表计数、补偿队列、RAG 索引、路由延迟、Web Vitals、最近审计 |
-| GET | `/admin/users?q=&role=&limit=` | 用户列表（含笔记/生词计数） |
-| PATCH | `/admin/users/{uid}` | 修改角色 `{ "role": "admin|user" }`（不能取消自己的管理员权限） |
-| GET | `/admin/papers/{paper_id}` | 管理员视角试卷完整详情（含答案/解析与覆盖标记） |
-| PATCH | `/admin/schools/{school_id}` | 覆盖院校字段/分数线 `{ "patch": {...}, "deleted": false }` |
-| DELETE | `/admin/schools/{school_id}/override` | 恢复院校原始数据 |
-| PATCH | `/admin/papers/{paper_id}/questions/{question_id}` | 覆盖题目题干/答案/解析/难度等（影响判分与 RAG） |
-| DELETE | `/admin/papers/{paper_id}/questions/{question_id}/override` | 恢复题目原始内容 |
-| PATCH | `/admin/videos/{video_id}` | 覆盖视频标题/讲师/简介/标签等 |
-| DELETE | `/admin/videos/{video_id}/override` | 恢复视频原始内容 |
-| GET | `/admin/overrides?kind=` | 当前内容覆盖列表 |
-| GET | `/admin/audit-logs?limit=` | 管理操作审计日志 |
-| POST | `/admin/rag/rebuild` | 重建 RAG 索引并返回耗时/文档数 |
-| GET | `/admin/rag/query?q=&k=` | 检索调试：返回命中来源与分数 |
-| POST | `/admin/sync/flush` | 手动触发补偿队列重放 |
-| GET | `/admin/web-vitals` | 首屏 Web Vitals 分位汇总 |
-| GET | `/admin/ai/observability?recent=20` | LLM 调用观测：调用次数/成功率、降级与失败、平均延迟、Token 用量（含估算标记）、按供应商/模式聚合、最近调用记录、Prompt 版本与 Embedding 配置 |
-| POST | `/admin/rag/eval` | 运行 RAG 评测集，返回 Hit@5、MRR、平均延迟与逐条明细，并写入审计日志 `rag.eval` |
+| GET | `/healthz` | 容器健康检查（无鉴权，无敏感信息） |
+| GET | `/internal/ai/status` | AI 状态与 RAG 统计 |
+| POST | `/internal/ai/chat`、`/internal/ai/chat/stream` | 内部聊天入口（`{userId, message, sessionId?, provider?}`） |
+| GET/DELETE | `/internal/ai/sessions`、`/internal/ai/sessions/{sid}?userId=` | 会话读写（Redis） |
+| GET | `/internal/ai/word-lookup?word=` | 在线词典 + 本地兜底释义 |
+| POST | `/internal/ai/rag/rebuild`、`/internal/ai/rag/invalidate` | 重建 / 清理 RAG 索引 |
+| GET | `/internal/ai/rag/query?q=&k=` | RAG 检索调试 |
+| POST | `/internal/ai/rag/eval` | 运行评测集 |
+| GET | `/internal/ai/observability`、`/internal/ai/overview` | LLM 观测 / 概览 |
 
-> 管理端运营概览 `/admin/overview` 的 `rag.embedding` 字段返回当前 Embedding 提供方（`hash`/`api`）、模型、维度、混合权重与重排开关；`ai` 字段返回最近 8 条 LLM 观测摘要。
+### Java 内部接口（供 Python 调用，需 `X-Internal-Key`）
 
-## 可观测性与性能上报
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/metrics/web-vitals` | 前端上报 `{name: LCP|FCP|CLS|INP|TTFB, value, path}`（无需登录，按 IP 限流） |
-| GET | `/metrics` | 进程内指标快照（管理员）：计数、路由 P50/P95/P99、错误率、Web Vitals、同步与 RAG 状态 |
-| GET | `/metrics/prometheus` | Prometheus 文本格式（需请求头 `X-Internal-Key`） |
-| GET | `/health` | 开发环境含 `mysql`（含连接池统计）、`sync`（补偿队列）、`rag`（索引与 Embedding 信息）等诊断信息；生产环境仅返回 `status`/`redis`/`redisMode`/`mysql{enabled,connected}`/`java`/`llm` 布尔状态，详细运维数据由管理员 `/admin/overview` 查看 |
+| GET | `/api/internal/ai/context/{uid}` | 学习上下文（仪表盘、薄弱点、错题、统计、水平） |
+| GET | `/api/internal/ai/corpus/{uid}` | 用户笔记（最多 80）与错题（最多 120） |
+| GET | `/api/internal/ai/papers`、`/api/internal/ai/papers/{id}` | 试卷列表 / 完整试卷（含覆盖层） |
+| GET | `/api/internal/ai/videos` | 视频摘要列表（含覆盖层） |
+| GET | `/api/internal/ai/schools`、`/api/internal/ai/search` | 院校筛选 / 全局搜索 |
