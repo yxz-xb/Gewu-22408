@@ -19,6 +19,7 @@ const router = useRouter()
 const ui = useUiStore()
 
 const activeTab = ref(route.query.tab === 'vocab' ? 'vocab' : 'notes')
+const notesLoaded = ref(false)
 
 /* ============================== Notes ============================== */
 const notesLoading = ref(true)
@@ -64,6 +65,7 @@ async function loadNotes(selectId = null) {
     const res = await api.get('/notes', { subject: subjectFilter.value, q: search.value.trim() })
     if (seq !== notesSeq) return
     notes.value = res.items || []
+    notesLoaded.value = true
     allTotal.value = res.allTotal || 0
     bySubject.value = res.bySubject || {}
     const targetId = selectId || editing.id || String(route.query.open || '')
@@ -81,7 +83,7 @@ async function loadNotes(selectId = null) {
       newNote()
     } else if (!editing.id && notes.value.length) {
       fillEditor(notes.value[0])
-    } else if (!notes.value.length) {
+    } else if (!notes.value.length && activeTab.value === 'notes') {
       newNote()
     }
   } catch (e) {
@@ -124,9 +126,11 @@ function newNote() {
   editing.updatedAt = ''
   dirty.value = false
   preview.value = false
-  const q = { ...route.query, tab: 'notes' }
-  delete q.open
-  router.replace({ query: q })
+  if (activeTab.value === 'notes') {
+    const q = { ...route.query, tab: 'notes' }
+    delete q.open
+    router.replace({ query: q })
+  }
 }
 
 function markDirty() { dirty.value = true }
@@ -202,6 +206,7 @@ function switchTab(tab) {
   activeTab.value = tab
   router.replace({ query: { ...route.query, tab: tab === 'vocab' ? 'vocab' : undefined } })
   if (tab === 'vocab') loadVocab()
+  else if (!notesLoaded.value) loadNotes()
 }
 
 /* ============================== Vocab ============================== */
@@ -376,6 +381,7 @@ watch(() => route.query.tab, (tab) => {
   if (next !== activeTab.value) {
     activeTab.value = next
     if (next === 'vocab') loadVocab()
+    else if (!notesLoaded.value) loadNotes()
   }
 })
 watch(() => route.query.open, (id) => {
@@ -384,8 +390,11 @@ watch(() => route.query.open, (id) => {
 
 onMounted(() => {
   window.addEventListener('yantu:notes-changed', onNotesChanged)
-  loadNotes(String(route.query.open || '') || null)
-  if (activeTab.value === 'vocab') loadVocab()
+  if (activeTab.value === 'vocab') {
+    loadVocab()
+  } else {
+    loadNotes(String(route.query.open || '') || null)
+  }
 })
 onBeforeUnmount(() => {
   window.removeEventListener('yantu:notes-changed', onNotesChanged)

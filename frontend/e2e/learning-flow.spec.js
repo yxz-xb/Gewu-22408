@@ -22,6 +22,15 @@ test('登录 → 逐题练习答错 → 错题本收录 → 独立重做计时�
     await expect(page.getByText('E2E 测试同学').first()).toBeVisible()
   })
 
+  await test.step('新用户可直接查看生词本（不被重定向回笔记）', async () => {
+    await page.goto('/notes?tab=vocab')
+    await expect(page).toHaveURL(/\/notes\?tab=vocab$/)
+    await expect(page.locator('.vocab-banner')).toBeVisible()
+    await expect(page.locator('.vl-loading')).toHaveCount(0)
+    await expect(page.locator('.vl-empty')).toContainText('生词本还是空的')
+    await expect(page.getByRole('button', { name: /生词本/ })).toHaveClass(/active/)
+  })
+
   await test.step('逐题练习选错并进入错题本', async () => {
     await page.goto('/papers/paper-politics-2025/practice?mode=single&q=politics-2025-01')
     await expect(page.locator('.single-item').first()).toBeVisible()

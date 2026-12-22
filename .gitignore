@@ -25,3 +25,5 @@ frontend/playwright-report/
 blob-report/
 playwright-report/
 test-results/
+
+.playwright-cli/
