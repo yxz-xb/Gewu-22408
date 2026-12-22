@@ -14,6 +14,7 @@ import {
   PanelLeft,
   ArrowUpRight,
   ChevronRight,
+  ShieldCheck,
 } from 'lucide-vue-next'
 import api, { streamChat } from '@/api'
 import { useAuthStore } from '@/stores/auth'
@@ -520,6 +521,10 @@ onMounted(async () => {
           @send="send"
           @set-model="setModel"
         />
+        <p class="ai-notice">
+          <ShieldCheck :size="12" />
+          内容由 AI 生成，仅供参考；请以教材、真题与院校官网信息为准。
+        </p>
       </section>
     </div>
   </div>
@@ -553,6 +558,15 @@ onMounted(async () => {
   font-size: 12px;
   font-weight: 600;
   color: var(--ink-2);
+}
+.ai-notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--ink-3);
 }
 .ai-status .pulse {
   width: 7px;

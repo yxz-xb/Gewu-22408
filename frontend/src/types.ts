@@ -109,6 +109,49 @@ export interface WebVitalSummary {
   samples: number
 }
 
+export interface RagEmbeddingInfo {
+  provider: 'api' | 'hash' | string
+  configured?: string
+  model: string
+  dim: number
+  hybridAlpha?: number
+  rerank?: boolean
+}
+
+export interface AiCallRecord {
+  ts: string
+  provider: string
+  mode: string
+  model?: string
+  stream: boolean
+  ok: boolean
+  fallback: boolean
+  latencyMs: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  estimated: boolean
+  error?: string
+  promptVersion?: string
+}
+
+export interface AiObservability {
+  calls: number
+  ok: number
+  failed: number
+  fallbacks: number
+  streamCalls: number
+  successRate: number
+  avgLatencyMs: number
+  tokens: { prompt: number; completion: number; total: number; estimated: number }
+  lastCallAt?: string
+  lastError?: string
+  byProvider?: Record<string, any>
+  byMode?: Record<string, any>
+  recent: AiCallRecord[]
+  promptVersion?: string
+}
+
 export interface AdminOverview {
   users: { total: number; admins: number }
   data: {
@@ -125,7 +168,15 @@ export interface AdminOverview {
     }
   }
   content: { overrides: number; byKind: Record<string, number> }
-  rag: { built: boolean; docs: number; dim: number; builtAt: number; byType: Record<string, number> }
+  rag: {
+    built: boolean
+    docs: number
+    dim: number
+    builtAt: number
+    byType: Record<string, number>
+    embedding?: RagEmbeddingInfo
+  }
+  ai?: AiObservability
   mysql: { enabled: boolean; connected: boolean; database: string; host: string }
   metrics: { counters: Record<string, number>; routes: Array<Record<string, any>>; uptimeSec: number }
   webVitals: WebVitalSummary[]

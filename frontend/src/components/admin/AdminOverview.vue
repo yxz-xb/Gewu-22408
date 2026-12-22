@@ -17,11 +17,18 @@ import {
 import type { AdminOverview } from '@/types'
 
 const props = defineProps<{ overview: AdminOverview | null; busy?: boolean }>()
-const emit = defineEmits<{ (e: 'refresh'): void; (e: 'rebuild-rag'): void; (e: 'flush-sync'): void }>()
+const emit = defineEmits<{
+  (e: 'refresh'): void
+  (e: 'rebuild-rag'): void
+  (e: 'eval-rag'): void
+  (e: 'flush-sync'): void
+}>()
 
 const sync = computed(() => props.overview?.data?.sync)
 const mysql = computed(() => props.overview?.mysql)
 const rag = computed(() => props.overview?.rag)
+const ai = computed(() => props.overview?.ai)
+const ragEmbedding = computed(() => props.overview?.rag?.embedding)
 const routes = computed(() => props.overview?.metrics?.routes || [])
 const counters = computed(() => props.overview?.metrics?.counters || {})
 const vitals = computed(() => props.overview?.webVitals || [])
@@ -41,6 +48,7 @@ const ACTION_LABELS: Record<string, string> = {
   'content.reset': '重置覆盖',
   'user.role.update': '调整角色',
   'rag.rebuild': '重建索引',
+  'rag.eval': 'RAG 评测',
   'sync.flush': '手动同步',
 }
 </script>
@@ -88,6 +96,9 @@ const ACTION_LABELS: Record<string, string> = {
       </button>
       <button class="btn btn-soft btn-sm" :disabled="busy" @click="emit('rebuild-rag')">
         <Play :size="14" /> 重建 RAG 索引
+      </button>
+      <button class="btn btn-soft btn-sm" :disabled="busy" @click="emit('eval-rag')">
+        <Gauge :size="14" /> 运行 RAG 评测
       </button>
       <button class="btn btn-soft btn-sm" :disabled="busy" @click="emit('flush-sync')">
         <RefreshCw :size="14" /> 立即补偿同步
@@ -220,6 +231,66 @@ const ACTION_LABELS: Record<string, string> = {
         </ul>
       </section>
     </div>
+
+    <section class="ov-panel ov-ai">
+      <header>
+        <Cpu :size="15" />
+        <h3>AI 调用观测（LLM 路由 / 延迟 / Token / 降级）</h3>
+        <span class="ov-ai-tag">Prompt {{ ai?.promptVersion || '—' }}</span>
+      </header>
+      <div v-if="!ai?.calls" class="ov-empty">暂无 LLM 调用记录，用户发起 AI 问答后会自动统计。</div>
+      <template v-else>
+        <div class="kv-grid">
+          <div>
+            <small>调用次数</small><b>{{ ai.calls }}</b>
+          </div>
+          <div>
+            <small>成功率</small><b>{{ Math.round((ai.successRate || 0) * 100) }}%</b>
+          </div>
+          <div>
+            <small>降级 / 失败</small><b>{{ ai.fallbacks }} / {{ ai.failed }}</b>
+          </div>
+          <div>
+            <small>平均延迟</small><b>{{ ai.avgLatencyMs }}ms</b>
+          </div>
+          <div>
+            <small>Token 总量</small><b>{{ ai.tokens?.total ?? 0 }}</b>
+          </div>
+          <div>
+            <small>向量检索</small>
+            <b>{{ ragEmbedding?.provider || '—' }} · {{ ragEmbedding?.dim || rag?.dim || 0 }} 维</b>
+          </div>
+        </div>
+        <table class="ov-table ai-recent">
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>模式</th>
+              <th>供应商</th>
+              <th>延迟</th>
+              <th>Token</th>
+              <th>状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(c, i) in ai.recent" :key="i">
+              <td>{{ c.ts?.replace('T', ' ').slice(11, 19) }}</td>
+              <td>
+                <span class="tag">{{ c.mode }}</span>
+              </td>
+              <td class="route-cell" :title="c.provider">{{ c.provider }}</td>
+              <td>{{ c.latencyMs }}ms</td>
+              <td>{{ c.totalTokens }}<small v-if="c.estimated" title="按字符估算"> 估</small></td>
+              <td>
+                <span v-if="c.ok && !c.fallback" class="ai-ok">成功</span>
+                <span v-else-if="c.fallback" class="ai-fallback">降级</span>
+                <span v-else class="ai-fail" :title="c.error">{{ c.error ? '失败' : '异常' }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </template>
+    </section>
   </div>
 </template>
 
@@ -315,6 +386,30 @@ const ACTION_LABELS: Record<string, string> = {
   gap: 6px;
   margin-bottom: 10px;
   color: var(--ink-2);
+}
+.ov-ai {
+  margin-top: 12px;
+}
+.ov-ai-tag {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-family: var(--font-latin);
+}
+.ai-recent {
+  margin-top: 12px;
+}
+.ai-ok {
+  color: var(--green);
+  font-weight: 600;
+}
+.ai-fallback {
+  color: #8a611d;
+  font-weight: 600;
+}
+.ai-fail {
+  color: var(--danger, #c0392b);
+  font-weight: 600;
 }
 .ov-panel h3 {
   font-size: 13px;

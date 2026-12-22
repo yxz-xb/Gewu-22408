@@ -49,6 +49,21 @@ async function flushSync() {
   }
 }
 
+async function evalRag() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const res = await api.post('/admin/rag/eval', {}, { timeout: 60000 })
+    const rate = Math.round((res.hitRate || 0) * 100)
+    ui.toast(`RAG 评测：Hit@${res.k} ${rate}% · MRR ${res.mrr} · ${res.avgLatencyMs}ms`, res.passed ? 'info' : 'error')
+    await loadOverview(true)
+  } catch (e) {
+    ui.toast(e.message || 'RAG 评测失败', 'error')
+  } finally {
+    busy.value = false
+  }
+}
+
 onMounted(() => loadOverview())
 </script>
 
@@ -70,6 +85,7 @@ onMounted(() => loadOverview())
       :busy="busy"
       @refresh="loadOverview(true)"
       @rebuild-rag="rebuildRag"
+      @eval-rag="evalRag"
       @flush-sync="flushSync"
     />
   </div>
