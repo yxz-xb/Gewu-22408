@@ -34,5 +34,5 @@ cd .. && docker compose up -d --build
 
 ## 数据一致性
 
-- 用户账号与错题本以 MySQL 为准，同时写入 Redis；其他学习数据（进度、笔记、生词、做题记录）在 Redis 并开启 AOF。
-- MySQL 不可用时系统降级到 Redis-only 并记录告警；恢复后需按 `docs/deployment.md` 检查并在必要时重新同步。
+- 用户账号、错题本、笔记、生词、做题记录、内容覆盖与审计日志写入 MySQL 持久化，同时以 Redis 作为在线热数据（AOF 持久化）；读取优先 Redis，缺失时从 MySQL 回源并回填。
+- MySQL 不可用时系统降级到 Redis-only 并记录告警，写操作进入 `sync:outbox` 补偿队列；后台任务自动重放（乱序保护 + 容量上限），超过重试上限进入死信 `sync:dead`，可在管理端手动触发补偿。

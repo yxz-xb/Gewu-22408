@@ -1,7 +1,7 @@
 # API 说明
 
 - 主服务 Base URL：`/api`（默认 `http://127.0.0.1:8000/api`）
-- 鉴权：除 `/api/auth/register`、`/api/auth/login`、`/api/auth/demo`、`/api/health`、`/api/taxonomy`（401 探测）、静态站点外，均需 `Authorization: Bearer <JWT>`。
+- 鉴权：除 `/api/auth/register`、`/api/auth/login`、`/api/auth/demo`、`/api/auth/wechat`、`/api/health`、`/api/metrics/web-vitals`、`/api/taxonomy`（401 探测）、静态站点外，均需 `Authorization: Bearer <JWT>`。
 - 响应格式：JSON；出错时 `{ "detail": "..." }`；429 表示触发频率限制。
 - Java 内容服务仅供 Python 内部调用，需 `X-Internal-Key`/`INTERNAL_API_KEY`，不直接对公网开放。
 
@@ -9,11 +9,12 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/auth/register` | 注册：`school`、`studentId`、`password`、可选 `name` |
-| POST | `/auth/login` | 学号 + 密码登录 |
-| POST | `/auth/demo` | 演示账号登录（可用 `ALLOW_DEMO_LOGIN=false` 关闭） |
+| POST | `/auth/login` | 学号 + 密码登录（管理员使用同一接口，账号由 `.env` 引导或 CLI 创建） |
+| POST | `/auth/demo` | 演示账号登录（可用 `ALLOW_DEMO_LOGIN=false` 关闭；演示账号固定为普通用户） |
+| POST | `/auth/wechat` | 微信小程序登录：`code`、可选 `nickname`/`avatarUrl`/`devId`；开发环境且未配置 `WX_APPID/WX_SECRET` 或 `WX_DEV_MODE=true` 时使用 `dev_` 前缀降级 openid（生产环境禁用） |
 | GET | `/auth/me` | 当前用户信息（含统计） |
-| PATCH | `/profile` | 更新姓名/学校/目标院校/备考日期等 |
-| POST | `/profile/password` | 修改密码 |
+| PUT | `/profile` | 更新姓名/学校/目标院校/备考日期等 |
+| POST | `/profile/password` | 修改密码（`oldPassword`/`newPassword`），旧 token 立即失效并返回新 token |
 
 ## 学习内容（经 Python 代理 Java）
 | 方法 | 路径 | 说明 |
@@ -57,3 +58,40 @@
 | GET | `/export` | 导出个人学习数据 |
 
 > 完整接口以 `backend-python/app/main.py` 中的 FastAPI 路由为准（约 49 个）；开发环境可访问 `/docs`（Swagger UI）。
+
+## AI 问答（RAG + SSE）
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/ai/chat` | 同步问答；返回 `reply`、`sources`（RAG 来源）、`mode`、`provider`、`suggestions`、`messages` |
+| POST | `/ai/chat/stream` | SSE 流式问答；事件 `meta`（模式/来源/建议）→ `delta`（`{text}` 增量）→ 可选 `reset`（`{reason}`，上游流中断且已输出部分内容时通知客户端清空）→ `done`（完整结果与会话信息）。上游流失败后只降级本地教研引擎一次，不会二次调用大模型 |
+| GET | `/ai/sessions`、`/ai/sessions/{id}` | 会话历史（助手消息保留 `sources` 与 `rag` 标记） |
+
+> `sources` 每项包含 `type`（`question|video|knowledge|note|wrong`）、`title`、`snippet`、`url`（可直接跳转到题目练习 / 视频详情 / 笔记 / 错题重做）、`score`。检索范围：2754 道真题、20 节精讲、27 条知识点，以及当前用户的笔记与错题本。
+
+## 管理后台（需 `role=admin`，普通用户返回 403）
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/admin/overview` | 运营概览：用户/角色、MySQL 表计数、补偿队列、RAG 索引、路由延迟、Web Vitals、最近审计 |
+| GET | `/admin/users?q=&role=&limit=` | 用户列表（含笔记/生词计数） |
+| PATCH | `/admin/users/{uid}` | 修改角色 `{ "role": "admin|user" }`（不能取消自己的管理员权限） |
+| GET | `/admin/papers/{paper_id}` | 管理员视角试卷完整详情（含答案/解析与覆盖标记） |
+| PATCH | `/admin/schools/{school_id}` | 覆盖院校字段/分数线 `{ "patch": {...}, "deleted": false }` |
+| DELETE | `/admin/schools/{school_id}/override` | 恢复院校原始数据 |
+| PATCH | `/admin/papers/{paper_id}/questions/{question_id}` | 覆盖题目题干/答案/解析/难度等（影响判分与 RAG） |
+| DELETE | `/admin/papers/{paper_id}/questions/{question_id}/override` | 恢复题目原始内容 |
+| PATCH | `/admin/videos/{video_id}` | 覆盖视频标题/讲师/简介/标签等 |
+| DELETE | `/admin/videos/{video_id}/override` | 恢复视频原始内容 |
+| GET | `/admin/overrides?kind=` | 当前内容覆盖列表 |
+| GET | `/admin/audit-logs?limit=` | 管理操作审计日志 |
+| POST | `/admin/rag/rebuild` | 重建 RAG 索引并返回耗时/文档数 |
+| GET | `/admin/rag/query?q=&k=` | 检索调试：返回命中来源与分数 |
+| POST | `/admin/sync/flush` | 手动触发补偿队列重放 |
+| GET | `/admin/web-vitals` | 首屏 Web Vitals 分位汇总 |
+
+## 可观测性与性能上报
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/metrics/web-vitals` | 前端上报 `{name: LCP|FCP|CLS|INP|TTFB, value, path}`（无需登录，按 IP 限流） |
+| GET | `/metrics` | 进程内指标快照（管理员）：计数、路由 P50/P95/P99、错误率、Web Vitals、同步与 RAG 状态 |
+| GET | `/metrics/prometheus` | Prometheus 文本格式（需请求头 `X-Internal-Key`） |
+| GET | `/health` | 开发环境含 `mysql`（含连接池统计）、`sync`（补偿队列）、`rag`（索引）等诊断信息；生产环境仅返回 `status`/`redis`/`redisMode`/`mysql{enabled,connected}`/`java`/`llm` 布尔状态，详细运维数据由管理员 `/admin/overview` 查看 |

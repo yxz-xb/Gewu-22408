@@ -4,6 +4,8 @@
 
 「22408」不是官方考试代码，而是考研计算机圈对 **思想政治理论（101）+ 英语二（204）+ 数学二（302）+ 408 计算机学科专业基础** 这一科目组合的简称。本项目围绕这四门科目（408 进一步拆分为数据结构、计算机组成原理、操作系统、计算机网络）构建完整的学习闭环。
 
+客户端包含 **Web 端（Vue 3 SPA）** 与 **原生微信小程序（`miniprogram/`）**，两者共用同一套 `/api/*` 接口与 JWT 鉴权；管理端与用户端分离为独立布局（`/admin/*`）。
+
 ---
 
 ## 1. 功能总览
@@ -18,8 +20,10 @@
 | 视频精讲 | `/videos`、`/videos/:id` | 主流高效课程精讲库（王道 408、武忠祥高数、李永乐线代、唐迟阅读、田静语法、石雷鹏写作、徐涛政治、腿姐史纲），默认按「推荐学习顺序」（408 → 数学 → 英语 → 政治）逐讲推进，也可切换卡片浏览并按科目/难度筛选；每节课内置 **B 站官方嵌入播放器** 直连名师原课对应分 P，并附完整真实课程目录（点击任意一节即跳转）、B 站直达链接与上一讲/下一讲导航；同时保留自研「图文精讲」分镜模式（章节时间轴、字幕、倍速）；看完后完成 2–3 道课后题并即时判分、记录掌握度 |
 | 真题模考 | `/papers`、`/papers/:paperId/practice`、`/attempts/:id` | 2023–2026 政治、英语二、数学二、408 历年真题精编卷。支持「套卷模考」与「逐题练习」；每次开始自动计时（套卷倒计时 180 分钟、逐题计时）；套卷提交后生成 AI 成绩报告（答案与解析、错题点、知识漏洞、薄弱方向、提分建议）；单题提交后即时批改，给出答案、解题思路、解题过程、易错点、AI 错因分析，并生成该题的 AI 讲解视频 |
 | 个人笔记 | `/notes` | 分科目笔记，支持新建、编辑、删除、标签、全文检索；在视频页、真题解析页可一键把内容写入笔记并自动关联来源；英语二额外提供「生词本」：阅读解析中点击单词即查释义并自动收录，支持掌握度标记与卡片复习 |
-| AI 问答 | `/ai` | 多会话 AI 助教，可结合你的真实做题数据生成周计划、薄弱点诊断、错题复盘、概念讲解与择校建议；支持可选的大模型接入，未配置时使用内置教研知识引擎 |
-| 个人信息 | `/profile` | 头像、姓名、所在学校（学号为登录账号）、目标院校/专业、目标初试日期、每日学习目标、个人简介；学习统计、数据导出、账号与偏好设置 |
+| AI 问答 | `/ai` | **RAG 检索增强 + SSE 流式输出**：对 2754 道真题、20 节精讲视频、27 条教研知识点与你的笔记/错题本建立向量索引，检索后再交给 qwen4-max（Anthropic 兼容协议）或免费模型作答；回答附可点击的来源（题目/视频/知识点/笔记/错题），未配置模型或通道异常时自动回退内置教研知识引擎 |
+| 管理后台 | `/admin` | **独立响应式管理端 + RBAC 权限控制**（`admin` / `user`）：运营概览（补偿队列、RAG 索引、路由 P95、Web Vitals、审计日志）、院校与分数线维护、题库题干/答案/解析维护、视频信息维护、用户角色管理；修改以覆盖补丁保存（字段级类型/大小校验），立即作用于学习端与 RAG，可一键重置 |
+| 微信小程序 | `miniprogram/` | 原生微信小程序：**微信头像昵称一键授权登录**（`jscode2session`），总览、真题、练习、错题、AI 问答、院校、视频与「我的」页面；底部 TabBar 带图标，与 Web 端共用同一套接口与学习数据 |
+| 个人信息 | `/profile` | 头像、姓名、所在学校（学号为登录账号）、目标院校/专业、目标初试日期、每日学习目标、个人简介；学习统计、数据导出、修改密码、账号与偏好设置 |
 
 ### 英语二真题的专属能力
 
@@ -43,22 +47,23 @@
 ## 2. 技术架构
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│                     Vue 3 + Vite 前端（SPA）                  │
-│  Vue Router · Pinia · Lucide Icons · 自研 SVG 图表与播放器     │
-└───────────────────────────────┬──────────────────────────────┘
-                                │  /api/*（JWT）
-┌───────────────────────────────▼──────────────────────────────┐
-│                Python · FastAPI 学习与 AI 服务 (:8000)        │
-│  认证 / 个人信息 / 做题计时与判分 / AI 报告 / AI 微课 / 问答     │
-│  笔记 / 生词本 / 路线与视频进度 / 学习总览聚合 / 静态资源托管     │
-└───────────────┬───────────────────────────────┬──────────────┘
-                │ Redis（个人数据与学习记录）       │ HTTP（目录查询、内部完整题目）
-┌───────────────▼───────────────┐   ┌───────────▼──────────────┐
-│        Redis 7 (:6379)        │   │ Java · Spring Boot (:8080)│
-│ 个人信息、做题记录、错题、笔记  │   │ 院校 / 路线 / 视频 / 真题  │
-│ 生词本、进度、会话、活动统计    │   │ 筛选、检索、内容只读服务    │
-└───────────────────────────────┘   └───────────────────────────┘
+┌────────────────────────────────────────────────────────────────────┐
+│                Vue 3 + TypeScript + Vite 前端（SPA）                │
+│  Vue Router · Pinia · SSE 流式问答 · 来源引用 · 管理后台 · Web Vitals │
+└──────────────────────────────┬─────────────────────────────────────┘
+                               │  /api/*（JWT，JSON / SSE）
+┌──────────────────────────────▼─────────────────────────────────────┐
+│                 Python · FastAPI 学习与 AI 服务 (:8000)             │
+│  认证与 RBAC / 做题判分 / 学习聚合 / 笔记·生词·错题 / 静态资源托管      │
+│  RAG 检索（哈希向量索引）→ qwen4-max 流式输出 → 教研引擎兜底           │
+│  内容覆盖层（院校·题库·视频）/ 审计日志 / 指标与 Web Vitals 采集        │
+└──────┬───────────────────────┬──────────────────────┬──────────────┘
+       │ Redis 热数据 + 补偿队列 │ MySQL 持久化          │ HTTP 长连接池
+┌──────▼──────────────┐ ┌──────▼──────────────┐ ┌─────▼──────────────┐
+│   Redis 7 (:6379)   │ │  MySQL 8 (:3306)    │ │ Java Spring Boot   │
+│ 缓存/会话/限流/outbox │ │ 用户/错题/笔记/生词   │ │ 院校/路线/视频/真题 │
+│ 内容覆盖缓存/AI 会话  │ │ 做题/覆盖/审计/迁移   │ │ 只读内容目录 (:8080)│
+└─────────────────────┘ └─────────────────────┘ └────────────────────┘
 ```
 
 ### 职责边界
@@ -68,9 +73,10 @@
 | 前端 | Vue 3、Vite、Vue Router、Pinia、marked、DOMPurify、lucide-vue-next | 页面渲染、交互、计时器、精讲播放器、阅读点词、图表 |
 | Java 内容服务 | Java 21、Spring Boot 3、Maven | 提供院校、学习路线、视频（含课后题）、真题（公开版与内部完整版）的查询与筛选；数据来自 `backend-java/src/main/resources/data/*.json` |
 | Python 学习服务 | Python 3.11+、FastAPI、Uvicorn、redis-py、httpx、PyJWT | 唯一对外 API 网关；用户认证、学习数据持久化、判分与 AI 分析、AI 问答、托管前端构建产物 |
-| 存储 | Redis 7（Python 通过 `redis.asyncio` 访问） | 个人信息、做题记录、错题本、笔记、生词本、学习进度、AI 会话、每日活动统计 |
+| 存储 | Redis 7 + MySQL 8 | Redis：热数据缓存（笔记/错题/生词/做题记录）、会话、限流计数、补偿队列 `sync:outbox`、内容覆盖缓存；MySQL：用户、错题、笔记、生词、做题记录、内容覆盖、审计日志、迁移记录（Redis 优先读取，缺失时从 MySQL 回源；内置连接池 + 熔断快失败） |
+| 微信小程序 | 原生微信小程序（WXML / WXSS / JS） | 微信一键授权登录（头像昵称）、学习总览、真题练习、错题本、AI 问答、院校与视频；通过同一套 JWT 与后端 API 读写学习数据 |
 
-> 设计说明：所有**个人数据**均由 Python 服务写入 Redis，Java 服务保持无状态、只读内容目录；前端不直接访问 Java，而是通过 Python 网关统一鉴权与转发。
+> 设计说明：个人数据写路径为 Redis（在线）+ MySQL（持久化）；MySQL 故障时写操作进入 Redis 补偿队列，恢复后自动重放。Java 服务保持无状态、只读内容目录，管理员修改通过「内容覆盖层」叠加；前端不直接访问 Java，而是通过 Python 网关统一鉴权与转发。
 
 ---
 
@@ -81,19 +87,30 @@ Learn of 22408/
 ├── README.md
 ├── docker-compose.yml
 ├── .env.example
-├── frontend/                     # Vue 3 前端
+├── frontend/                     # Vue 3 + TypeScript 前端
 │   ├── package.json
 │   ├── vite.config.js
 │   ├── index.html
+│   ├── e2e/                      # Playwright 端到端用例（学习闭环 / AI-RAG / RBAC）
+│   ├── tests/                    # Node 内置 test runner（format / SSE 解析单测）
 │   └── src/
-│       ├── main.js / App.vue
-│       ├── router/index.js
-│       ├── api/index.js
-│       ├── stores/               # auth / ui
-│       ├── styles/               # 设计系统
-│       ├── layouts/MainLayout.vue
-│       ├── components/           # 播放器、题目、阅读、报告、弹窗等
-│       └── views/                # 登录、总览、院校、路线、视频、真题、笔记、AI、个人中心
+│       ├── main.ts / App.vue
+│       ├── router/index.js       # 用户端 + 独立 /admin/* 路由
+│       ├── api/index.ts          # 类型化请求 + SSE 流式消费
+│       ├── api/sse.js            # SSE 块解析器（meta / delta / reset / done）
+│       ├── types.ts
+│       ├── stores/               # auth / ui（TypeScript）
+│       ├── styles/               # 设计系统 + admin.css
+│       ├── layouts/              # MainLayout.vue / AdminLayout.vue（响应式管理端）
+│       ├── components/           # 播放器、题目、阅读、报告、弹窗、ai/、admin/
+│       ├── utils/perf.ts         # Web Vitals 采集上报
+│       └── views/                # 登录、总览、院校、路线、视频、真题、笔记、AI、个人中心；admin/ 管理子页面
+├── miniprogram/                  # 原生微信小程序
+│   ├── app.js / app.json / app.wxss
+│   ├── project.config.json       # AppID 与开发者工具配置
+│   ├── utils/                    # request.js（自动加 /api 前缀与 401 重登）等
+│   ├── assets/icons/             # TabBar 与菜单图标
+│   └── pages/                    # login / dashboard / papers / practice / wrongs / ai / profile / schools / videos / video
 ├── backend-java/                 # Spring Boot 内容目录服务
 │   ├── pom.xml
 │   ├── Dockerfile
@@ -103,18 +120,27 @@ Learn of 22408/
 ├── backend-python/               # FastAPI 学习与 AI 服务
 │   ├── requirements.txt
 │   ├── Dockerfile
-│   └── app/
-│       ├── main.py               # 入口、静态资源、路由注册
-│       ├── config.py
-│       ├── store.py              # Redis 数据访问层（支持 memory:// 开发模式）
-│       ├── auth.py               # 注册、登录、JWT
-│       ├── catalog.py            # Java 目录客户端
-│       ├── practice.py           # 计时、判分、套卷报告
-│       ├── ai_engine.py          # 错因分析、AI 微课、AI 助教、单词释义
-│       ├── notes.py / vocab.py / progress.py / dashboard.py
-│       ├── knowledge.py          # 内置教研知识库
-│       └── seed.py               # 演示账号数据
-└── scripts/                      # 本地辅助脚本
+│   ├── app/
+│   │   ├── main.py               # 入口、中间件、路由注册
+│   │   ├── config.py             # 环境变量与生产配置校验
+│   │   ├── store.py              # Redis 数据访问层（支持 memory:// 开发模式）
+│   │   ├── auth.py               # 注册、登录、JWT（tokenVersion）、RBAC
+│   │   ├── admin_bootstrap.py    # 管理员引导账号（仅 .env / CLI 创建）
+│   │   ├── create_admin.py       # 命令行创建管理员
+│   │   ├── catalog.py            # Java 目录客户端（长连接池 + 内容覆盖合并）
+│   │   ├── practice.py           # 计时、判分、套卷报告
+│   │   ├── ai_engine.py          # 错因分析、AI 微课、AI 助教、流式协议、单词释义
+│   │   ├── rag.py                # 哈希向量索引与检索（计算在线程池执行）
+│   │   ├── persistence.py        # MySQL 写穿 + Redis 补偿队列 + 缓存回源
+│   │   ├── content_admin.py      # 内容覆盖层（院校/题目/视频）校验与审计
+│   │   ├── metrics.py            # 请求计数、路由延迟分位、Prometheus 输出
+│   │   ├── db.py                 # MySQL 连接池、熔断探测与迁移（0001/0002/0003）
+│   │   ├── knowledge.py          # 内置教研知识库
+│   │   └── seed.py               # 演示账号数据
+│   └── tests/                    # pytest / unittest：接口、RAG、补偿队列、加固、真实 MySQL 集成
+├── loadtest/                     # k6 / Locust 压测脚本
+├── docs/                         # 架构 / API / 数据 / 部署 / 安全 / 压测报告
+└── scripts/                      # 辅助脚本（数据校验、图片变体、热点接口压测等）
 ```
 
 ---
@@ -146,7 +172,7 @@ Learn of 22408/
 - **路线 `routes.json`**：7 条路线（政治、英语二、数学二、数据结构、计组、操作系统、计网），每条包含 4 个阶段及节点任务、配套视频、练习建议、学时。
 - **视频 `videos.json`**：20 节精讲微课，含讲师、时长、难度、简介、分镜脚本（用于图文精讲模式）、B 站原课直达链接、2–3 道课后题与解析；`meta.biliCourses` 登记 **11 门经过验证的真实 B 站课程**（王道数据结构 / 计组 / 操作系统 / 计网、武忠祥高数、李永乐线代、唐迟阅读、田静句句真研、石雷鹏写作两讲、徐涛马原、腿姐史纲），共 **485 节真实分 P 目录**（标题与时长来自 B 站公开分 P 信息），每节课通过 `biliCourseId` + `biliStart` 映射到对应课程的具体分 P。
 - **真题 `papers.json`**：2009–2026 各年度 × 政治 / 英语二 / 数学二 / 408，共 71 套精编卷、2754 道题；含阅读文章（逐段中英对照 + 重点词汇表）、答案、解题思路、解题过程、易错点、知识点、难度与推荐讲解视频。
-- **MySQL 持久化**：`users`（账号与个人资料）、`wrong_questions`（错题本：科目、题型、难度、题干、选项、答案、解析、出错次数、练习次数、连续答对次数、掌握状态）；Redis 仍用于学习进度、会话与缓存。
+- **MySQL 持久化**：`users`（账号、个人资料与 `role` 角色）、`wrong_questions`（错题本）、`notes`（笔记，含用户+更新时间/科目索引）、`vocab`（生词本）、`attempts`（做题记录）、`content_overrides`（内容覆盖补丁）、`admin_audit_logs`（管理审计）。写操作同时写 Redis 与 MySQL；MySQL 异常时进入 Redis 队列 `sync:outbox`，后台任务每 10 秒重放补偿，超限进入 `sync:dead`。
 
 > **院校数据说明**
 > - 院校库仅收录 **22408**（101 政治 + 204 英语二 + 302 数学二 + 408）院校，共 82 所；已移除考 11408 的杭州电子科技大学，不再混入 22408 列表。
@@ -162,9 +188,11 @@ Learn of 22408/
 ## 5. API 一览（统一经 Python 网关 `/api`）
 
 ### 认证与个人
-- `POST /api/auth/register` 注册（所在学校、学号、密码；学号唯一）
-- `POST /api/auth/login` 登录（学号 + 密码）
-- `POST /api/auth/demo` 一键登录演示账号
+- `POST /api/auth/register` 注册（所在学校、学号、密码；学号唯一；公开注册永远是普通用户）
+- `POST /api/auth/login` 登录（学号 + 密码；管理员使用同一接口）
+- `POST /api/auth/demo` 一键登录演示账号（普通用户；受 `ALLOW_DEMO_LOGIN` 与 `SEED_DEMO` 控制）
+- `POST /api/auth/wechat` 微信小程序登录（`code` → `jscode2session` → openid → 自动建档/登录）
+- `POST /api/profile/password` 修改密码（旧 token 立即失效，返回新 token）
 - `GET /api/auth/me` 当前用户
 - `PUT /api/profile` 更新个人资料与目标
 - `GET /api/profile/export` 导出个人学习数据
@@ -189,8 +217,20 @@ Learn of 22408/
 - `GET /api/practice/attempts/{attemptId}` 历史详情
 - `POST /api/ai/micro-lesson` 生成题目讲解视频分镜
 - `POST /api/ai/word` 单词释义（可自动收录生词本）
-- `POST /api/ai/chat` AI 助教对话
+- `POST /api/ai/chat` AI 助教对话（RAG 检索，返回 `sources` 来源）
+- `POST /api/ai/chat/stream` SSE 流式问答（`meta` / `delta` / 可选 `reset` / `done` 事件；上游中断后仅本地教研引擎兜底一次）
 - `GET /api/ai/sessions` / `GET /api/ai/sessions/{id}` / `DELETE /api/ai/sessions/{id}` 会话管理
+- `POST /api/metrics/web-vitals` 首屏 Web Vitals 上报
+
+### 管理后台（需管理员角色）
+- `GET /api/admin/overview` 运营概览（用户、MySQL 计数、补偿队列、RAG、路由延迟、Web Vitals、审计）
+- `GET /api/admin/users` / `PATCH /api/admin/users/{uid}` 用户列表与角色调整
+- `PATCH /api/admin/schools/{id}` / `DELETE /api/admin/schools/{id}/override` 院校与分数线覆盖 / 重置
+- `GET /api/admin/papers/{id}`、`PATCH /api/admin/papers/{paperId}/questions/{questionId}`、`DELETE .../override` 题库维护
+- `PATCH /api/admin/videos/{id}` / `DELETE /api/admin/videos/{id}/override` 视频维护
+- `GET /api/admin/overrides`、`GET /api/admin/audit-logs` 覆盖与审计
+- `POST /api/admin/rag/rebuild`、`GET /api/admin/rag/query?q=`、`POST /api/admin/sync/flush`、`GET /api/admin/web-vitals`
+- `GET /api/metrics`（管理员）/ `GET /api/metrics/prometheus`（`X-Internal-Key`）
 
 ### 笔记、生词本、进度
 - `GET /api/notes` / `POST /api/notes`、`GET/PUT/DELETE /api/notes/{id}` 笔记
@@ -256,12 +296,13 @@ cd frontend && npm run build
 
 - 学号：`202422408`
 - 密码：`22408`
-- 登录页可点击「一键体验演示账号」，系统会自动写入演示学习记录。
+- 登录页可点击「一键体验演示账号」，系统会自动写入演示学习记录。演示账号固定为**普通用户**，没有管理权限；生产环境建议设置 `ALLOW_DEMO_LOGIN=false`、`SEED_DEMO=false`。
 
 ### 注册与登录
 
-- 注册填写：所在学校、学号、密码（至少 6 位）、确认密码；学号全局唯一，作为登录账号。
-- 登录使用学号 + 密码；昵称默认取学号，可在「个人信息」页随时修改。
+- 注册填写：所在学校、学号、密码（至少 6 位）、确认密码；学号全局唯一，作为登录账号；昵称默认取学号，可在「个人信息」页随时修改。
+- **管理员登录**：登录页左侧品牌区底部提供「管理员登录」入口，切换为管理员账号密码表单；登录成功进入独立的响应式管理端 `/admin`。管理员账号只由 `.env` 的 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 启动引导或 `python -m app.create_admin <登录名>` 创建，公开注册不可能获得管理员权限。本地开发默认引导账号 `yxz-xb` / `123456`（见 `.env`，生产必须改为强密码）。
+- **微信小程序登录**：`miniprogram/` 使用微信头像昵称一键授权登录（`wx.login` + `POST /api/auth/wechat`），首次登录自动建档为普通用户；开发联调可在 `.env` 设置 `WX_DEV_MODE=true`（仅非生产环境生效），生产环境配置 `WX_APPID` / `WX_SECRET` 后走 `jscode2session`。
 
 ### 环境变量
 
@@ -279,6 +320,15 @@ cd frontend && npm run build
 | `LLM_API_KEY` | 空 | 可选，OpenAI 兼容接口密钥；不配置时使用内置教研知识引擎 |
 | `LLM_BASE_URL` | `https://api.openai.com/v1` | 可选，大模型接口地址 |
 | `LLM_MODEL` | `gpt-4o-mini` | 可选，大模型名称 |
+| `APP_ENV` | `development` | `production` 时校验密钥、关闭接口文档与微信开发降级、下发 HSTS、精简 `/api/health` 细节 |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` / `ADMIN_NAME` | 空 | 管理员引导账号，启动时仅当账号不存在才创建；`docker-compose.yml` 默认 `yxz-xb` / `123456`（仅本地开发） |
+| `ALLOW_DEMO_LOGIN` | `true` | 是否开放演示登录入口（生产建议 `false`） |
+| `TRUST_PROXY` / `TRUSTED_PROXIES` | `false` / `127.0.0.1,::1` | 反向代理下才解析 `X-Forwarded-For`，且仅信任列出的代理 IP |
+| `WX_APPID` / `WX_SECRET` / `WX_DEV_MODE` | 空 / 空 / `false` | 微信小程序登录配置；`WX_DEV_MODE` 仅非生产环境生效 |
+| `MAX_BODY_BYTES` | `262144` | 单次请求体上限（字节），超出返回 413 |
+| `SYNC_INTERVAL_SECONDS` | `10` | MySQL 补偿队列后台重放间隔（秒） |
+| `OUTBOX_MAX_RETRIES` | `5` | 单条补偿操作最大重试次数，超限进入死信 `sync:dead` |
+| `OUTBOX_MAX_SIZE` | `2000` | 补偿队列长度上限，超出丢弃最旧操作并告警 |
 
 ---
 
@@ -312,6 +362,18 @@ cd frontend && npm run build
 - [x] 个人笔记新增「我的错题」：按科目分组、由易到难、记录出错与练习次数、解析与掌握状态
 - [x] AI 问答自动调用免费大模型并注入用户水平/进度上下文，失败时回退教研引擎
 - [x] MySQL 持久化用户与错题，Docker 部署四容器（22408 / 22408-java / 22408-mysql / 22408-redis）
+- [x] **AI 问答 RAG + SSE**：真题/视频/知识点/笔记/错题本向量检索，来源可跳转，qwen4-max 流式输出与教研引擎兜底
+- [x] **数据库/缓存工程化**：笔记、生词、做题记录迁入 MySQL（迁移 0003 + 索引），Redis 优先读取与回源，MySQL 故障进入 Redis 补偿队列自动重放
+- [x] **管理后台 + RBAC**：`admin/user` 角色、内容覆盖层（院校分数线/题库/视频）、审计日志、用户角色管理、管理端前端页面
+- [x] **限流升级**：Redis 固定窗口分布式限流 + 真实 IP 透传 + Redis 异常回退进程内限流
+- [x] **可观测性**：路由级 P50/P95/P99、Prometheus 指标、`X-Request-ID`、前端 Web Vitals 上报与管理端展示
+- [x] **测试与压测**：后端 35 个 pytest 用例（接口/RAG/补偿队列/连接池/熔断/补丁校验/SSE 降级）+ 5 个真实 MySQL 集成用例（CI `python-mysql` job）、前端单测、k6/Locust/本地基准脚本、实测 QPS/P95 报告、Playwright AI-RAG 与 RBAC 用例
+- [x] **前端工程化**：TypeScript + ESLint + Prettier、AI/管理页面组件拆分、院校图片 480w/800w `srcset`、Vite 手动分包
+- [x] **微信小程序端**：原生小程序（`miniprogram/`），微信头像昵称一键登录、总览/真题/练习/错题/AI/院校/视频/我的，TabBar 图标与统一品牌视觉，与 Web 端共用接口与学习数据
+- [x] **独立管理端**：响应式 `AdminLayout` + 运营概览/院校分数线/题库/视频/用户管理，补丁字段级类型与大小校验，表格与表单窄屏适配
+- [x] **安全加固**：管理员仅经 `.env` 引导或 CLI 创建、公开注册与演示账号恒为普通用户、改密吊销旧 token、可信代理 IP 限流、请求体上限、生产健康检查脱敏、CSP/HSTS
+- [x] **稳定性优化**：自研 MySQL 连接池 + 非阻塞探测熔断快失败、RAG 向量计算线程卸载、SSE 上游中断后单次本地降级 + `reset` 事件、补偿队列乱序保护与容量上限
+- [x] **测试补齐**：后端 35 个单测/接口/加固用例 + 真实 MySQL 集成测试（CI `python-mysql` job）、前端 SSE 解析单测、Playwright E2E
 
 
 ---
@@ -321,18 +383,21 @@ cd frontend && npm run build
 ### 运行测试
 
 ```bash
-# 后端核心逻辑单元测试（不依赖数据库/外网）
+# 后端单测 + 接口集成测试（不依赖外部服务与外网；未配置 MYSQL_HOST 时真实 MySQL 用例自动跳过）
 cd backend-python
-python -m unittest discover -s tests -v
+python -m pytest tests -q
 
-# 前端生产构建校验
-cd frontend && npm run build
+# 真实 MySQL 集成测试（需先设置 MYSQL_HOST / MYSQL_PORT / MYSQL_USER / MYSQL_PASSWORD / MYSQL_DATABASE）
+python -m unittest tests.test_mysql_integration -v
+
+# 前端单元测试 / 类型检查 / Lint / 生产构建校验
+cd frontend && npm test && npm run typecheck && npm run lint && npm run build
 
 # 端到端冒烟（需要后端 8000 已启动）
 python -X utf8 scripts/_smoke.py
 ```
 
-仓库提供 `.github/workflows/ci.yml`（Push/PR 自动执行前端构建、Python 单元测试、Java 打包）。
+仓库提供 `.github/workflows/ci.yml`（Push/PR 自动执行前端单测/类型检查/Lint/格式/构建、Python 单元与接口集成测试、`python-mysql` 真实 MySQL 8 集成测试、Java 打包、数据校验与 Playwright E2E）。
 
 ### 数据备份
 
@@ -343,17 +408,23 @@ bash scripts/backup.sh
 
 ### 安全基线
 
-- `.env` 保存强随机密钥并加入 `.gitignore`，不要提交到版本库；
-- Redis 启用 `requirepass`，MySQL / Redis / Java 端口只绑定 `127.0.0.1`；
-- CORS 白名单由 `CORS_ORIGINS` 控制；
-- 登录 / 注册 / 演示登录接口带内存频率限制（429）。
+- `.env` 保存强随机密钥并加入 `.gitignore`，不要提交到版本库；生产模式（`APP_ENV=production`）启动时校验 `JWT_SECRET` / `INTERNAL_API_KEY` / `ADMIN_PASSWORD`，不合格拒绝启动；
+- Redis 启用 `requirepass`，MySQL / Redis / Java 端口只绑定 `127.0.0.1`；CORS 白名单由 `CORS_ORIGINS` 控制；
+- 管理员仅通过 `.env` 引导或 CLI 创建，公开注册永远普通用户；密码修改后 `tokenVersion` 自增使旧 token 立即失效；
+- 登录 / 注册 / 演示登录 / 微信登录 / 查词 / AI 问答均有 Redis 分布式限流（429），仅 `TRUST_PROXY=true` 且直连可信代理时解析 `X-Forwarded-For`；
+- 请求体大小上限（256KB）、Pydantic 字段长度限制、管理补丁按字段类型/范围校验、参数化 SQL、前端 Markdown DOMPurify；
+- 安全响应头含 CSP 与生产 HSTS；生产环境 `/api/health` 仅返回状态布尔值，不暴露内部主机/队列/索引细节。
+- 详细基线与上线检查清单见 [docs/security.md](docs/security.md)。
 
 ### 已知限制
 
 - **院校分数线**：分数线为公开信息与演示性整理数据，非全部院校的官方录取平均分；请以各校研招网当年招生目录/复试细则为准。
 - **院校图片**：校园照片来自公开图片搜索并本地缓存压缩为 WebP，仅作界面示意，版权归原作者/学校所有。
 - **AI 问答**：默认并发尝试 Kilo / OVHcloud 等公共免费通道，可能因第三方限流而回退到本地教研知识引擎；需要稳定回答时请配置 `DASHSCOPE_API_KEY`（千问）或 `ARK_API_KEY`（豆包）。
-- **AI 学习数据**：用户账号与错题本写入 MySQL，笔记/生词/做题历史/进度等写入 Redis（AOF 持久化）。
+- **AI 学习数据**：用户、错题、笔记、生词、做题记录、内容覆盖与审计日志写入 MySQL，同时 Redis 作为热数据缓存；MySQL 故障时写操作进入 `sync:outbox` 补偿队列，恢复后自动重放（超过重试上限进入 `sync:dead` 需人工处理）。
+- **RAG 索引**：使用本地特征哈希向量（512 维）而非外部向量库，首次构建约 4 秒（2801 篇文档），适合单机与演示；向量化与排序已通过 `asyncio.to_thread` 移至工作线程，避免阻塞事件循环；数据规模扩大后可替换为独立向量库（Milvus / pgvector）并复用同一 `retrieve()` 接口。
+- **微信小程序**：生产发布需要真实 AppID / AppSecret 与已备案的 HTTPS 请求域名，并关闭 `WX_DEV_MODE`；当前微信头像保存为 URL 字符串（`avatarUrl`），未做图片转存，长期使用建议转存到自有对象存储。
+- **Java 内容服务**：目前为只读内容目录服务（数据来自打包 JSON），主要负责服务拆分与内部 `INTERNAL_API_KEY` 鉴权边界，并非高并发写入的微服务；若后续要承载动态内容写入，需要补充数据库与缓存层。
 
 
 ---
@@ -365,6 +436,7 @@ bash scripts/backup.sh
 - [内容与数据说明](docs/data.md)
 - [部署与运维手册](docs/deployment.md)
 - [安全基线与上线检查清单](docs/security.md)
+- [热点接口压测报告](docs/loadtest-report.md)
 - [生产 Nginx 反向代理示例](deploy/nginx.conf.example)
 
 ### 扩展测试命令
@@ -375,6 +447,14 @@ cd frontend && npm test
 
 # 前端端到端测试（需先启动应用；CI 使用独立 Redis + Java 服务）
 cd frontend && npm run test:e2e
+# 覆盖：学习闭环（错题本/重做）、AI 流式问答与 RAG 来源、RBAC 管理后台
+
+# 热点接口压测（输出 QPS / P50 / P95 / P99，写入 docs/loadtest-report.md）
+python scripts/bench_hot.py --base http://127.0.0.1:8000 --concurrency 20 --duration 8 --out docs/loadtest-report.md
+
+# k6 / Locust 压测（可选，需自行安装）
+k6 run -e BASE_URL=http://127.0.0.1:8000 loadtest/k6-hot-paths.js
+locust -f loadtest/locustfile.py --host http://127.0.0.1:8000 --headless -u 50 -r 5 -t 60s
 
 # Java 内容数据测试
 cd backend-java && mvn -q test
