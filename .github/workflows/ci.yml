@@ -20,6 +20,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm test
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
       - run: npm run build
 
   python-tests:
@@ -37,6 +40,41 @@ jobs:
         env:
           REDIS_URL: memory://
           FREE_LLM_ENABLED: "false"
+
+  python-mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-pass
+          MYSQL_DATABASE: yantu_ci_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci-root-pass --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+          --health-start-period 20s
+    defaults:
+      run:
+        working-directory: backend-python
+    env:
+      REDIS_URL: memory://
+      FREE_LLM_ENABLED: "false"
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_PORT: "3306"
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ci-root-pass
+      MYSQL_DATABASE: yantu_ci_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -p "test_mysql_integration.py" -v
 
   java-build:
     runs-on: ubuntu-latest
