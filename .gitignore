@@ -27,3 +27,7 @@ playwright-report/
 test-results/
 
 .playwright-cli/
+
+# local agent workspace / plans
+.zcode/
+.workbuddy-ai/

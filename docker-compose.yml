@@ -103,7 +103,10 @@ services:
       JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-168}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?请在 .env 中设置 INTERNAL_API_KEY}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173}
+      APP_ENV: ${APP_ENV:-development}
       SEED_DEMO: ${SEED_DEMO:-true}
+      ALLOW_DEMO_LOGIN: ${ALLOW_DEMO_LOGIN:-true}
+      MAX_BODY_BYTES: ${MAX_BODY_BYTES:-262144}
       MYSQL_HOST: mysql
       MYSQL_PORT: "3306"
       MYSQL_USER: ${MYSQL_USER:-yantu}
@@ -121,6 +124,17 @@ services:
       ARK_MODEL: ${ARK_MODEL:-doubao-1-5-lite-32k-250115}
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
       DASHSCOPE_MODEL: ${DASHSCOPE_MODEL:-qwen-plus}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-yxz-xb}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-123456}
+      ADMIN_NAME: ${ADMIN_NAME:-系统管理员}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1}
+      WX_DEV_MODE: ${WX_DEV_MODE:-false}
+      WX_APPID: ${WX_APPID:-}
+      WX_SECRET: ${WX_SECRET:-}
+      OUTBOX_MAX_SIZE: ${OUTBOX_MAX_SIZE:-2000}
+      SYNC_INTERVAL_SECONDS: ${SYNC_INTERVAL_SECONDS:-10}
+      OUTBOX_MAX_RETRIES: ${OUTBOX_MAX_RETRIES:-5}
       TZ: Asia/Shanghai
     ports:
       - "${APP_PORT:-8000}:8000"
