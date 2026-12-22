@@ -48,3 +48,12 @@ bash scripts/backup.sh   # 生成 backups/<timestamp>/mysql.sql.gz 与 redis.rdb
 - **Docker daemon 未启动**：启动 Docker Desktop / `systemctl start docker` 后重试。
 - **无法连接 MySQL**：确认 `.env` 密码与既有数据卷一致；如首次使用新密码重建数据卷可删除 `mysql-data`（会清空数据，先备份）。
 - **AI 一直使用本地知识**：公共免费网关限流；在 `.env` 配置 `DASHSCOPE_API_KEY` / `ARK_API_KEY` 后重启 `22408` 容器。
+- **接入千问 qwen4-max（Anthropic 兼容协议）**：在 `.env` 配置：
+  ```env
+  LLM_API_KEY=<千问 API Key>
+  LLM_BASE_URL=https://cn-beijing.maas.qianwenaiapi.com/apps/anthropic
+  LLM_MODEL=qwen4-max
+  LLM_API_FORMAT=anthropic
+  LLM_MAX_TOKENS=2048
+  ```
+  后端会自动调用 `/v1/messages`（`x-api-key` + `anthropic-version: 2023-06-01`），回答中只提取 text 内容块，忽略 thinking 块；`.env` 已被 Git 忽略，切勿提交密钥。

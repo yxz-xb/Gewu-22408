@@ -25,6 +25,12 @@ class Settings:
         self.llm_api_key = os.getenv("LLM_API_KEY", "").strip()
         self.llm_base_url = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
         self.llm_model = os.getenv("LLM_MODEL", "gpt-4o-mini")
+        self.llm_api_format = os.getenv("LLM_API_FORMAT", "").strip().lower()
+        self.llm_max_tokens = int(os.getenv("LLM_MAX_TOKENS", "2048"))
+        # 自动识别 Anthropic 兼容协议（例如千问 MaaS /apps/anthropic）
+        self.llm_use_anthropic = self.llm_api_format == "anthropic" or (
+            not self.llm_api_format and ("/anthropic" in self.llm_base_url or self.llm_base_url.endswith("/messages"))
+        )
         # 免费大模型：无需密钥的 OpenAI 兼容接口（默认 Pollinations 文本接口）
         self.free_llm_enabled = _env_bool("FREE_LLM_ENABLED", True)
         self.free_llm_base_url = os.getenv("FREE_LLM_BASE_URL", "https://text.pollinations.ai/openai").rstrip("/")

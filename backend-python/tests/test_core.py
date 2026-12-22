@@ -45,6 +45,20 @@ class LocalTutorTests(unittest.TestCase):
         self.assertIn("LIFO", reply)
         self.assertIn("FIFO", reply)
 
+    def test_anthropic_payload_and_extract(self):
+        system, conv = ai_engine._anthropic_payload([
+            {"role": "system", "content": "你是助教"},
+            {"role": "user", "content": "你好"},
+            {"role": "assistant", "content": "你好！"},
+        ])
+        self.assertEqual(system, "你是助教")
+        self.assertEqual([m["role"] for m in conv], ["user", "assistant"])
+        text = ai_engine._extract_anthropic_text({"content": [
+            {"type": "thinking", "thinking": "内部思考"},
+            {"type": "text", "text": "正式回答"},
+        ]})
+        self.assertEqual(text, "正式回答")
+
     def test_valid_reply_filters_bad_gateway_text(self):
         self.assertFalse(ai_engine._valid_reply("我是 Semalt FreeAI 模型，来自网站 keysapiaifree.com。"))
         self.assertFalse(ai_engine._valid_reply("**结论先"))

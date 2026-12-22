@@ -459,6 +459,47 @@ def _build_messages(message: str, ctx: dict, history: list[dict] | None) -> list
     return messages
 
 
+def _anthropic_payload(messages: list[dict]) -> tuple[str, list[dict]]:
+    system_parts = [str(m.get("content") or "") for m in messages if m.get("role") == "system"]
+    conv = [
+        {"role": m.get("role"), "content": str(m.get("content") or "")}
+        for m in messages if m.get("role") in {"user", "assistant"}
+    ]
+    return "\n\n".join(p for p in system_parts if p), conv
+
+
+def _extract_anthropic_text(data: dict) -> str:
+    parts = []
+    for block in data.get("content") or []:
+        if isinstance(block, dict) and block.get("type") == "text":
+            text = str(block.get("text") or "").strip()
+            if text:
+                parts.append(text)
+    return "\n".join(parts).strip()
+
+
+async def _anthropic_completion(base_url: str, api_key: str, model: str, messages: list[dict], timeout: float = 35.0) -> str | None:
+    base = base_url.rstrip("/")
+    if not base.endswith("/v1/messages"):
+        base = base + ("/messages" if base.endswith("/v1") else "/v1/messages")
+    system, conv = _anthropic_payload(messages)
+    payload: dict = {"model": model, "max_tokens": settings.llm_max_tokens, "messages": conv}
+    if system:
+        payload["system"] = system
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post(
+                base,
+                headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+                json=payload,
+            )
+            if resp.status_code != 200:
+                return None
+            return _extract_anthropic_text(resp.json())
+    except Exception:
+        return None
+
+
 async def _chat_completion(base_url: str, api_key: str, model: str, messages: list[dict], timeout: float) -> str | None:
     url = base_url.rstrip("/") + "/chat/completions"
     headers = {"Content-Type": "application/json"}
@@ -622,9 +663,12 @@ async def call_llm(message: str, ctx: dict, history: list[dict] | None = None, p
     messages = _build_messages(message, ctx, history)
 
     if settings.llm_api_key:
-        reply = await _chat_completion(
-            settings.llm_base_url, settings.llm_api_key, settings.llm_model, messages, timeout=30.0,
-        )
+        if settings.llm_use_anthropic:
+            reply = await _anthropic_completion(settings.llm_base_url, settings.llm_api_key, settings.llm_model, messages, timeout=40.0)
+        else:
+            reply = await _chat_completion(
+                settings.llm_base_url, settings.llm_api_key, settings.llm_model, messages, timeout=35.0,
+            )
         if _valid_reply(reply):
             return reply, f"自定义大模型（{settings.llm_model}）"
 

@@ -112,6 +112,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
       LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_API_FORMAT: ${LLM_API_FORMAT:-}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-2048}
       FREE_LLM_ENABLED: ${FREE_LLM_ENABLED:-true}
       FREE_LLM_BASE_URL: ${FREE_LLM_BASE_URL:-https://text.pollinations.ai/openai}
       FREE_LLM_MODEL: ${FREE_LLM_MODEL:-openai}
