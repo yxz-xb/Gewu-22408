@@ -227,5 +227,48 @@ class RagOffloadTests(unittest.TestCase):
         self.assertNotEqual(seen_threads[0], threading.main_thread().name)
 
 
+class ProductionConfigTests(unittest.TestCase):
+    def test_production_rejects_weak_or_unsafe_defaults(self):
+        from app.config import Settings
+
+        old = dict(os.environ)
+        try:
+            os.environ.update({
+                "APP_ENV": "production",
+                "JWT_SECRET": "short",
+                "INTERNAL_API_KEY": "short",
+                "ADMIN_PASSWORD": "123456",
+                "WX_DEV_MODE": "true",
+                "WX_APPID": "wx-only-appid",
+                "WX_SECRET": "",
+                "SEED_DEMO": "true",
+                "ALLOW_DEMO_LOGIN": "true",
+            })
+            s = Settings()
+            self.assertTrue(s.is_production)
+            problems = "；".join(s.production_problems())
+            self.assertIn("JWT_SECRET", problems)
+            self.assertIn("INTERNAL_API_KEY", problems)
+            self.assertIn("ADMIN_PASSWORD", problems)
+            self.assertIn("WX_DEV_MODE", problems)
+            self.assertIn("WX_APPID", problems)
+            self.assertIn("ALLOW_DEMO_LOGIN", problems)
+
+            os.environ.update({
+                "JWT_SECRET": "x" * 48,
+                "INTERNAL_API_KEY": "y" * 24,
+                "ADMIN_PASSWORD": "StrongPass123!",
+                "WX_DEV_MODE": "false",
+                "WX_APPID": "",
+                "WX_SECRET": "",
+                "SEED_DEMO": "false",
+                "ALLOW_DEMO_LOGIN": "false",
+            })
+            self.assertEqual(Settings().production_problems(), [])
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+
+
 if __name__ == "__main__":
     unittest.main()
