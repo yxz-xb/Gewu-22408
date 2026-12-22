@@ -20,8 +20,8 @@
 | 视频精讲 | `/videos`、`/videos/:id` | 主流高效课程精讲库（王道 408、武忠祥高数、李永乐线代、唐迟阅读、田静语法、石雷鹏写作、徐涛政治、腿姐史纲），默认按「推荐学习顺序」（408 → 数学 → 英语 → 政治）逐讲推进，也可切换卡片浏览并按科目/难度筛选；每节课内置 **B 站官方嵌入播放器** 直连名师原课对应分 P，并附完整真实课程目录（点击任意一节即跳转）、B 站直达链接与上一讲/下一讲导航；同时保留自研「图文精讲」分镜模式（章节时间轴、字幕、倍速）；看完后完成 2–3 道课后题并即时判分、记录掌握度 |
 | 真题模考 | `/papers`、`/papers/:paperId/practice`、`/attempts/:id` | 2023–2026 政治、英语二、数学二、408 历年真题精编卷。支持「套卷模考」与「逐题练习」；每次开始自动计时（套卷倒计时 180 分钟、逐题计时）；套卷提交后生成 AI 成绩报告（答案与解析、错题点、知识漏洞、薄弱方向、提分建议）；单题提交后即时批改，给出答案、解题思路、解题过程、易错点、AI 错因分析，并生成该题的 AI 讲解视频 |
 | 个人笔记 | `/notes` | 分科目笔记，支持新建、编辑、删除、标签、全文检索；在视频页、真题解析页可一键把内容写入笔记并自动关联来源；英语二额外提供「生词本」：阅读解析中点击单词即查释义并自动收录，支持掌握度标记与卡片复习 |
-| AI 问答 | `/ai` | **RAG 检索增强 + SSE 流式输出**：对 2754 道真题、20 节精讲视频、27 条教研知识点与你的笔记/错题本建立向量索引，检索后再交给 qwen4-max（Anthropic 兼容协议）或免费模型作答；回答附可点击的来源（题目/视频/知识点/笔记/错题），未配置模型或通道异常时自动回退内置教研知识引擎 |
-| 管理后台 | `/admin` | **独立响应式管理端 + RBAC 权限控制**（`admin` / `user`）：运营概览（补偿队列、RAG 索引、路由 P95、Web Vitals、审计日志）、院校与分数线维护、题库题干/答案/解析维护、视频信息维护、用户角色管理；修改以覆盖补丁保存（字段级类型/大小校验），立即作用于学习端与 RAG，可一键重置 |
+| AI 问答 | `/ai` | **RAG 检索增强 + SSE 流式输出**：对 2754 道真题、20 节精讲视频、27 条教研知识点与你的笔记/错题本建立向量索引（可插拔 Embedding + 向量/词法混合检索 + 启发式重排），检索后再交给 qwen4-max（Anthropic 兼容协议）或免费模型作答；回答附可点击的来源（题目/视频/知识点/笔记/错题）、AI 生成标识与项目内置 Prompt 版本，输入输出经内容审核与提示词注入防护，未配置模型或通道异常时自动回退内置教研知识引擎 |
+| 管理后台 | `/admin` | **独立响应式管理端 + RBAC 权限控制**（`admin` / `user`）：运营概览（补偿队列、RAG 索引与评测、**AI 调用观测**、路由 P95、Web Vitals、审计日志）、院校与分数线维护、题库题干/答案/解析维护、视频信息维护、用户角色管理；修改以覆盖补丁保存（字段级类型/大小校验），立即作用于学习端与 RAG，可一键重置 |
 | 微信小程序 | `miniprogram/` | 原生微信小程序：**微信头像昵称一键授权登录**（`jscode2session`），总览、真题、练习、错题、AI 问答、院校、视频与「我的」页面；底部 TabBar 带图标，与 Web 端共用同一套接口与学习数据 |
 | 个人信息 | `/profile` | 头像、姓名、所在学校（学号为登录账号）、目标院校/专业、目标初试日期、每日学习目标、个人简介；学习统计、数据导出、修改密码、账号与偏好设置 |
 
@@ -329,6 +329,10 @@ cd frontend && npm run build
 | `SYNC_INTERVAL_SECONDS` | `10` | MySQL 补偿队列后台重放间隔（秒） |
 | `OUTBOX_MAX_RETRIES` | `5` | 单条补偿操作最大重试次数，超限进入死信 `sync:dead` |
 | `OUTBOX_MAX_SIZE` | `2000` | 补偿队列长度上限，超出丢弃最旧操作并告警 |
+| `EMBEDDING_PROVIDER` | `auto` | `auto`（有 Key+URL 用远程 Embedding，否则本地哈希） / `api` / `hash` |
+| `EMBEDDING_BASE_URL` / `EMBEDDING_API_KEY` / `EMBEDDING_MODEL` | 空 / 空 / `text-embedding-3-small` | OpenAI 兼容 `/embeddings` 接口配置；失败自动降级本地哈希向量 |
+| `RAG_HYBRID_ALPHA` / `RAG_RERANK` | `0.65` / `true` | 向量分与词法覆盖分权重、标题命中/覆盖度启发式重排开关 |
+| `AI_CONTENT_MODERATION` | `true` | AI 输入清洗、提示词注入检测、违规短语拦截与输出审核 |
 
 ---
 
@@ -367,13 +371,14 @@ cd frontend && npm run build
 - [x] **管理后台 + RBAC**：`admin/user` 角色、内容覆盖层（院校分数线/题库/视频）、审计日志、用户角色管理、管理端前端页面
 - [x] **限流升级**：Redis 固定窗口分布式限流 + 真实 IP 透传 + Redis 异常回退进程内限流
 - [x] **可观测性**：路由级 P50/P95/P99、Prometheus 指标、`X-Request-ID`、前端 Web Vitals 上报与管理端展示
-- [x] **测试与压测**：后端 35 个 pytest 用例（接口/RAG/补偿队列/连接池/熔断/补丁校验/SSE 降级）+ 5 个真实 MySQL 集成用例（CI `python-mysql` job）、前端单测、k6/Locust/本地基准脚本、实测 QPS/P95 报告、Playwright AI-RAG 与 RBAC 用例
+- [x] **测试与压测**：后端 54 个 pytest 用例（接口/RAG/补偿队列/连接池/熔断/补丁校验/SSE 降级/AI 护栏/观测/评测/生产配置）+ 5 个真实 MySQL 集成用例（CI `python-mysql` job）、前端单测、k6/Locust/本地基准脚本、实测 QPS/P95 报告、Playwright AI-RAG 与 RBAC 用例
 - [x] **前端工程化**：TypeScript + ESLint + Prettier、AI/管理页面组件拆分、院校图片 480w/800w `srcset`、Vite 手动分包
 - [x] **微信小程序端**：原生小程序（`miniprogram/`），微信头像昵称一键登录、总览/真题/练习/错题/AI/院校/视频/我的，TabBar 图标与统一品牌视觉，与 Web 端共用接口与学习数据
 - [x] **独立管理端**：响应式 `AdminLayout` + 运营概览/院校分数线/题库/视频/用户管理，补丁字段级类型与大小校验，表格与表单窄屏适配
 - [x] **安全加固**：管理员仅经 `.env` 引导或 CLI 创建、公开注册与演示账号恒为普通用户、改密吊销旧 token、可信代理 IP 限流、请求体上限、生产健康检查脱敏、CSP/HSTS
 - [x] **稳定性优化**：自研 MySQL 连接池 + 非阻塞探测熔断快失败、RAG 向量计算线程卸载、SSE 上游中断后单次本地降级 + `reset` 事件、补偿队列乱序保护与容量上限
-- [x] **测试补齐**：后端 35 个单测/接口/加固用例 + 真实 MySQL 集成测试（CI `python-mysql` job）、前端 SSE 解析单测、Playwright E2E
+- [x] **测试补齐**：前端 SSE 解析单测、Playwright AI-RAG 与 RBAC E2E、真实 MySQL 集成测试（CI `python-mysql` job）
+- [x] **AI 企业化能力**：可插拔 Embedding（远程 OpenAI 兼容 `/embeddings` 自动降级本地哈希）、混合检索 + 启发式重排、RAG 评测集（Hit@5 100% / MRR 1.0，见 `docs/rag-eval-report.md`）、LLM 调用观测（延迟/Token/降级/Prompt 版本，管理端面板）、输入输出内容审核与 AI 生成标识
 
 
 ---
@@ -389,6 +394,9 @@ python -m pytest tests -q
 
 # 真实 MySQL 集成测试（需先设置 MYSQL_HOST / MYSQL_PORT / MYSQL_USER / MYSQL_PASSWORD / MYSQL_DATABASE）
 python -m unittest tests.test_mysql_integration -v
+
+# RAG 检索评测（需要 Java 内容服务可用；输出 Hit@k / MRR / 平均延迟报告）
+python -m app.rag_eval --k 5 --out ../docs/rag-eval-report.md
 
 # 前端单元测试 / 类型检查 / Lint / 生产构建校验
 cd frontend && npm test && npm run typecheck && npm run lint && npm run build
@@ -422,7 +430,8 @@ bash scripts/backup.sh
 - **院校图片**：校园照片来自公开图片搜索并本地缓存压缩为 WebP，仅作界面示意，版权归原作者/学校所有。
 - **AI 问答**：默认并发尝试 Kilo / OVHcloud 等公共免费通道，可能因第三方限流而回退到本地教研知识引擎；需要稳定回答时请配置 `DASHSCOPE_API_KEY`（千问）或 `ARK_API_KEY`（豆包）。
 - **AI 学习数据**：用户、错题、笔记、生词、做题记录、内容覆盖与审计日志写入 MySQL，同时 Redis 作为热数据缓存；MySQL 故障时写操作进入 `sync:outbox` 补偿队列，恢复后自动重放（超过重试上限进入 `sync:dead` 需人工处理）。
-- **RAG 索引**：使用本地特征哈希向量（512 维）而非外部向量库，首次构建约 4 秒（2801 篇文档），适合单机与演示；向量化与排序已通过 `asyncio.to_thread` 移至工作线程，避免阻塞事件循环；数据规模扩大后可替换为独立向量库（Milvus / pgvector）并复用同一 `retrieve()` 接口。
+- **RAG 索引**：支持可插拔 Embedding（配置 `EMBEDDING_*` 走远程 `/embeddings`，否则本地特征哈希 512 维），向量索引驻留进程内存而非外部向量库，首次构建约 2—4 秒（2801 篇文档），适合单机与中小规模部署；向量化与排序已通过 `asyncio.to_thread` 移至工作线程；数据规模扩大后可替换为独立向量库（Milvus / pgvector）并复用同一 `retrieve()` 接口。
+- **AI 合规**：当前内置内容审核为轻量规则（提示词注入正则 + 违规短语），无法覆盖所有风险内容；面向公众上线前建议接入专业内容安全服务，并按 [docs/privacy.md](docs/privacy.md) 补充用户协议与隐私政策。
 - **微信小程序**：生产发布需要真实 AppID / AppSecret 与已备案的 HTTPS 请求域名，并关闭 `WX_DEV_MODE`；当前微信头像保存为 URL 字符串（`avatarUrl`），未做图片转存，长期使用建议转存到自有对象存储。
 - **Java 内容服务**：目前为只读内容目录服务（数据来自打包 JSON），主要负责服务拆分与内部 `INTERNAL_API_KEY` 鉴权边界，并非高并发写入的微服务；若后续要承载动态内容写入，需要补充数据库与缓存层。
 
@@ -436,6 +445,8 @@ bash scripts/backup.sh
 - [内容与数据说明](docs/data.md)
 - [部署与运维手册](docs/deployment.md)
 - [安全基线与上线检查清单](docs/security.md)
+- [隐私与 AI 合规说明](docs/privacy.md)
+- [RAG 检索评测报告](docs/rag-eval-report.md)
 - [热点接口压测报告](docs/loadtest-report.md)
 - [生产 Nginx 反向代理示例](deploy/nginx.conf.example)
 
