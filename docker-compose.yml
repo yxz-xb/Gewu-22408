@@ -53,36 +53,12 @@ services:
       retries: 12
       start_period: 5s
 
-  java:
-    build:
-      context: .
-      dockerfile: backend-java/Dockerfile
-    image: yantu22408-java:latest
-    container_name: 22408-java
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    environment:
-      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?请在 .env 中设置 INTERNAL_API_KEY}
-      TZ: Asia/Shanghai
-    ports:
-      - "127.0.0.1:${JAVA_PORT_PUBLISH:-8088}:8080"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/health >/dev/null || exit 1"]
-      interval: 10s
-      timeout: 4s
-      retries: 12
-      start_period: 20s
-
   python:
     build:
       context: .
       dockerfile: backend-python/Dockerfile
-    image: yantu22408-python:latest
-    container_name: "22408"
+    image: yantu22408-ai:latest
+    container_name: 22408-ai
     restart: unless-stopped
     logging:
       driver: json-file
@@ -90,28 +66,14 @@ services:
         max-size: "10m"
         max-file: "3"
     depends_on:
-      mysql:
-        condition: service_healthy
       redis:
-        condition: service_healthy
-      java:
         condition: service_healthy
     environment:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       JAVA_BASE_URL: http://java:8080
-      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
-      JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-168}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?请在 .env 中设置 INTERNAL_API_KEY}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173}
       APP_ENV: ${APP_ENV:-development}
-      SEED_DEMO: ${SEED_DEMO:-true}
-      ALLOW_DEMO_LOGIN: ${ALLOW_DEMO_LOGIN:-true}
-      MAX_BODY_BYTES: ${MAX_BODY_BYTES:-262144}
-      MYSQL_HOST: mysql
-      MYSQL_PORT: "3306"
-      MYSQL_USER: ${MYSQL_USER:-yantu}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 中设置 MYSQL_PASSWORD}
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-yantu22408}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
       LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
@@ -133,26 +95,74 @@ services:
       ARK_MODEL: ${ARK_MODEL:-doubao-1-5-lite-32k-250115}
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
       DASHSCOPE_MODEL: ${DASHSCOPE_MODEL:-qwen-plus}
+      TZ: Asia/Shanghai
+    expose:
+      - "8001"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=3)\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  java:
+    build:
+      context: .
+      dockerfile: backend-java/Dockerfile
+    image: yantu22408-core:latest
+    container_name: 22408-java
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      python:
+        condition: service_healthy
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中设置 REDIS_PASSWORD}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: ${MYSQL_USER:-yantu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 中设置 MYSQL_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-yantu22408}
+      AI_SERVICE_URL: http://python:8001
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?请在 .env 中设置 INTERNAL_API_KEY}
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-168}
+      APP_ENV: ${APP_ENV:-development}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      ALLOW_DEMO_LOGIN: ${ALLOW_DEMO_LOGIN:-true}
+      MAX_BODY_BYTES: ${MAX_BODY_BYTES:-262144}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-yxz-xb}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-123456}
       ADMIN_NAME: ${ADMIN_NAME:-系统管理员}
-      TRUST_PROXY: ${TRUST_PROXY:-false}
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1}
       WX_DEV_MODE: ${WX_DEV_MODE:-false}
       WX_APPID: ${WX_APPID:-}
       WX_SECRET: ${WX_SECRET:-}
       OUTBOX_MAX_SIZE: ${OUTBOX_MAX_SIZE:-2000}
-      SYNC_INTERVAL_SECONDS: ${SYNC_INTERVAL_SECONDS:-10}
       OUTBOX_MAX_RETRIES: ${OUTBOX_MAX_RETRIES:-5}
+      SYNC_INTERVAL_MS: ${SYNC_INTERVAL_MS:-10000}
+      APP_STATIC_DIR: /app/frontend-dist
       TZ: Asia/Shanghai
     ports:
-      - "${APP_PORT:-8000}:8000"
+      - "${APP_PORT:-8000}:8080"
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)\" || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/health >/dev/null || exit 1"]
       interval: 10s
-      timeout: 5s
+      timeout: 4s
       retries: 12
-      start_period: 15s
+      start_period: 25s
 
 volumes:
   mysql-data:
