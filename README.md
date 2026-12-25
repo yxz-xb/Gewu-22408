@@ -183,10 +183,10 @@
 cp .env.example .env
 # 编辑 .env：填写随机的 MySQL / Redis / JWT_SECRET / INTERNAL_API_KEY
 
-# 先构建前端产物与 Java jar（Java 镜像直接打包运行产物，无需在容器内拉取 Maven 依赖）
-(cd frontend && npm ci && npm run build)
+# 先构建 Java jar（Java 镜像直接打包运行产物，无需在容器内拉取 Maven 依赖）
 (cd backend-java && mvn -q -B package -DskipTests)
 
+# 前端会在 Java 镜像的多阶段构建中自动执行 npm ci + npm run build，无需手动构建 dist
 docker compose up -d --build
 # 主应用（Java 核心 + 前端 + AI 网关）: http://localhost:8000
 # Python AI 服务：仅容器内网 8001（不暴露宿主机端口）

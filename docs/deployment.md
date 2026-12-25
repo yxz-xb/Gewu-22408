@@ -14,8 +14,7 @@ cp .env.example .env
 # 生成示例：openssl rand -hex 32
 # 生产环境设置 APP_ENV=production、ALLOW_DEMO_LOGIN=false、SEED_DEMO=false
 
-# 构建前端产物与 Java jar（Java 容器镜像直接打包运行产物）
-(cd frontend && npm ci && npm run build)
+# 构建 Java jar（Java 容器镜像直接打包运行产物；前端由镜像多阶段构建自动编译，无需手动 build dist）
 (cd backend-java && mvn -q -B package -DskipTests)
 
 docker compose up -d --build
@@ -128,8 +127,9 @@ docker compose up -d
 ## 常见问题
 
 1. **页面 404 或提示前端未构建**：确认 Java 镜像构建成功且 `APP_STATIC_DIR` 指向前端产物目录；本地运行可先执行 `cd frontend && npm run build` 并设置 `APP_STATIC_DIR=frontend/dist`。
-2. **AI 问答返回 503**：检查 `22408-ai` 容器健康状态、`AI_SERVICE_URL` 与两端 `INTERNAL_API_KEY` 是否一致；`docker compose logs python` 查看原因。
-3. **登录 / 注册 429**：触发 Redis 限流（登录 20 次/分钟、注册 10 次/分钟、AI 问答 30 次/分钟），等待重试窗口；反向代理部署时确认 `TRUST_PROXY` 与 `TRUSTED_PROXIES` 配置正确。
-4. **管理后台接口 403**：使用管理员账号登录；普通用户与演示账号恒为普通角色，角色只能在 `.env` 引导或管理后台由管理员调整。
-5. **生产启动失败并提示配置不安全**：按日志逐项修复 `JWT_SECRET`、`INTERNAL_API_KEY`、`ADMIN_PASSWORD`、`WX_*`、`SEED_DEMO` / `ALLOW_DEMO_LOGIN`。
-6. **MySQL 显示降级**：确认 `MYSQL_HOST` 等环境变量、账号权限与容器健康检查；期间系统仍可使用 Redis 与补偿队列。
+2. **改了前端但页面还是旧的**：前端由 Java 镜像多阶段构建自动编译，执行 `docker compose up -d --build` 后强制刷新浏览器（`Ctrl+F5`）；可用 `curl -s http://localhost:8000/ | grep assets/index-` 核对入口 JS 文件名是否更新。
+3. **AI 问答返回 503**：检查 `22408-ai` 容器健康状态、`AI_SERVICE_URL` 与两端 `INTERNAL_API_KEY` 是否一致；`docker compose logs python` 查看原因。
+4. **登录 / 注册 429**：触发 Redis 限流（登录 20 次/分钟、注册 10 次/分钟、AI 问答 30 次/分钟），等待重试窗口；反向代理部署时确认 `TRUST_PROXY` 与 `TRUSTED_PROXIES` 配置正确。
+5. **管理后台接口 403**：使用管理员账号登录；普通用户与演示账号恒为普通角色，角色只能在 `.env` 引导或管理后台由管理员调整。
+6. **生产启动失败并提示配置不安全**：按日志逐项修复 `JWT_SECRET`、`INTERNAL_API_KEY`、`ADMIN_PASSWORD`、`WX_*`、`SEED_DEMO` / `ALLOW_DEMO_LOGIN`。
+7. **MySQL 显示降级**：确认 `MYSQL_HOST` 等环境变量、账号权限与容器健康检查；期间系统仍可使用 Redis 与补偿队列。

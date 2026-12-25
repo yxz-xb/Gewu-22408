@@ -1,6 +1,7 @@
 .git/
 node_modules/
 frontend/node_modules/
+frontend/dist/
 backend-java/target/classes/
 backend-java/target/generated-sources/
 backend-java/target/maven-archiver/
