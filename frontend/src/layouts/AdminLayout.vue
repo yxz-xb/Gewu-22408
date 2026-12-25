@@ -35,7 +35,7 @@ function backToUser() {
   <div class="admin-layout">
     <header class="admin-header">
       <div class="header-left">
-        <BrandMark :size="32" dark compact />
+        <BrandMark :size="32" compact />
         <span class="header-divider" />
         <div class="header-title">
           <span class="header-brand">格物 <em>22408</em></span>
@@ -75,9 +75,9 @@ function backToUser() {
 .admin-layout {
   min-height: 100vh;
   background:
-    radial-gradient(900px 420px at 100% -10%, rgba(201, 80, 44, 0.06), transparent 65%),
-    radial-gradient(800px 420px at 0% 100%, rgba(46, 107, 87, 0.07), transparent 60%),
-    #f5f1e8;
+    radial-gradient(900px 420px at 100% -10%, rgba(201, 79, 45, 0.05), transparent 65%),
+    radial-gradient(800px 420px at 0% 100%, rgba(35, 92, 74, 0.06), transparent 60%),
+    var(--bg);
 }
 
 .admin-header {
@@ -87,23 +87,24 @@ function backToUser() {
   display: flex;
   align-items: center;
   gap: 20px;
-  height: 62px;
+  height: 64px;
   padding: 0 28px;
-  background: #1b2d28;
-  color: #f3ecdd;
-  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.18);
+  background: rgba(255, 253, 249, 0.9);
+  backdrop-filter: blur(18px) saturate(1.05);
+  color: var(--ink);
+  border-bottom: 1px solid rgba(208, 199, 182, 0.6);
 }
 
 .header-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   flex: none;
 }
 .header-divider {
   width: 1px;
   height: 24px;
-  background: rgba(243, 236, 221, 0.16);
+  background: var(--line);
 }
 .header-title {
   display: flex;
@@ -113,25 +114,28 @@ function backToUser() {
 .header-brand {
   font-size: 15px;
   font-weight: 800;
+  color: var(--ink);
+  letter-spacing: 0.01em;
 }
 .header-brand em {
+  font-family: var(--font-display);
   font-style: italic;
-  color: #e39a62;
+  color: var(--primary);
   font-weight: 600;
 }
 .header-sub {
   font-size: 10px;
   letter-spacing: 0.06em;
-  color: rgba(243, 236, 221, 0.5);
+  color: var(--muted);
 }
 
 .header-nav {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   padding: 4px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
+  border-radius: 10px;
+  background: var(--surface-3);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -139,29 +143,29 @@ function backToUser() {
   display: none;
 }
 .nav-link {
-  padding: 7px 14px;
-  border-radius: 9px;
+  padding: 6px 13px;
+  border-radius: 7px;
   font-size: 12.5px;
   font-weight: 600;
-  color: rgba(243, 236, 221, 0.66);
+  color: var(--ink-3);
   text-decoration: none;
   white-space: nowrap;
   transition: color 0.2s, background 0.2s;
 }
 .nav-link:hover {
-  color: #f3ecdd;
-  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  background: rgba(23, 33, 30, 0.05);
 }
 .nav-link.active {
-  color: #fff;
-  background: linear-gradient(135deg, #c9502c, #d96535);
-  box-shadow: 0 4px 12px -6px rgba(201, 80, 44, 0.8);
+  color: #f6f0e3;
+  background: var(--green-deep);
+  box-shadow: 0 6px 14px -10px rgba(20, 35, 31, 0.7);
 }
 
 .header-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   margin-left: auto;
   flex: none;
 }
@@ -170,23 +174,25 @@ function backToUser() {
   border-radius: 8px;
   font-size: 12px;
   font-weight: 600;
-  border: 1px solid rgba(243, 236, 221, 0.18);
-  background: transparent;
-  color: rgba(243, 236, 221, 0.82);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
   cursor: pointer;
   white-space: nowrap;
   transition: all 0.2s;
 }
 .header-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  color: var(--ink);
 }
 .header-btn.danger {
-  border-color: rgba(201, 80, 44, 0.45);
-  color: #e39a62;
+  border-color: rgba(178, 58, 46, 0.22);
+  color: var(--danger);
+  background: transparent;
 }
 .header-btn.danger:hover {
-  background: rgba(201, 80, 44, 0.22);
+  background: var(--danger-soft);
 }
 
 .header-user {
@@ -197,8 +203,8 @@ function backToUser() {
 .user-avatar {
   width: 28px;
   height: 28px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #c9502c, #e39a62);
+  border-radius: 8px;
+  background: var(--primary);
   color: #fff;
   font-size: 12px;
   font-weight: 700;
@@ -207,7 +213,7 @@ function backToUser() {
 }
 .user-name {
   font-size: 12px;
-  color: rgba(243, 236, 221, 0.82);
+  color: var(--ink-2);
   max-width: 110px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -215,13 +221,13 @@ function backToUser() {
 }
 
 .admin-main {
-  padding: 26px 28px 48px;
+  padding: 26px 32px 48px;
 }
 
 @media (max-width: 1080px) {
   .admin-header {
     height: auto;
-    min-height: 56px;
+    min-height: 58px;
     flex-wrap: wrap;
     padding: 10px 18px;
     gap: 10px;
