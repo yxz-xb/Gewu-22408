@@ -12,8 +12,8 @@
     "typecheck": "vue-tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "format": "prettier --write \"src/**/*.ts\" \"src/components/ai/*.vue\" \"src/components/admin/*.vue\" \"src/views/AiTutorView.vue\" \"src/views/AdminView.vue\" \"src/styles/admin.css\" \"e2e/ai-admin.spec.js\" \"vite.config.js\" \"eslint.config.js\"",
-    "format:check": "prettier --check \"src/**/*.ts\" \"src/components/ai/*.vue\" \"src/components/admin/*.vue\" \"src/views/AiTutorView.vue\" \"src/views/AdminView.vue\" \"src/styles/admin.css\" \"e2e/ai-admin.spec.js\" \"vite.config.js\" \"eslint.config.js\""
+    "format": "prettier --write \"src/**/*.ts\" \"src/components/ai/*.vue\" \"src/components/admin/*.vue\" \"src/components/StudyPet.vue\" \"src/views/AiTutorView.vue\" \"src/views/AdminView.vue\" \"src/styles/admin.css\" \"e2e/ai-admin.spec.js\" \"e2e/pet.spec.js\" \"vite.config.js\" \"eslint.config.js\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"src/components/ai/*.vue\" \"src/components/admin/*.vue\" \"src/components/StudyPet.vue\" \"src/views/AiTutorView.vue\" \"src/views/AdminView.vue\" \"src/styles/admin.css\" \"e2e/ai-admin.spec.js\" \"e2e/pet.spec.js\" \"vite.config.js\" \"eslint.config.js\""
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.1.0",

@@ -1,10 +1,12 @@
 <script setup>
 import { onMounted, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import ToastHost from '@/components/ToastHost.vue'
+import StudyPet from '@/components/StudyPet.vue'
 
 const router = useRouter()
+const route = useRoute()
 const auth = useAuthStore()
 
 function onUnauthorized() {
@@ -24,5 +26,6 @@ onBeforeUnmount(() => window.removeEventListener('yantu:unauthorized', onUnautho
       <component :is="Component" :key="route.name === 'practice' ? route.fullPath : route.name" />
     </transition>
   </router-view>
+  <StudyPet v-if="auth.isLoggedIn && route.name !== 'login'" />
   <ToastHost />
 </template>
