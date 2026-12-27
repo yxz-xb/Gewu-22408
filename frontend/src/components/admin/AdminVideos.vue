@@ -124,7 +124,7 @@ async function checkUpdate() {
   if (syncing.value) return
   syncing.value = true
   try {
-    const res = await api.post('/admin/videos/sync')
+    const res = await api.post('/admin/videos/sync', undefined, { timeout: 20000 })
     syncStatus.value = res
     if (res.updated) {
       ui.toast(res.message || `已切换到 ${res.currentYear} 版视频库`)

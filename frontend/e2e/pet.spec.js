@@ -145,6 +145,11 @@ test('网页宠：设置中可切换小格与大肥鱼形象并联动动作与�
   await restore.click()
   await expect(page.locator('video.pet-video')).toHaveAttribute('src', /\/pet\/fish\/anim\/idle\.webm$/)
 
+  // 刷新页面后仍保留大肥鱼形象
+  await page.reload()
+  await expect(page.locator('video.pet-video')).toHaveAttribute('src', /\/pet\/fish\/anim\/idle\.webm$/)
+  await expect(page.locator('.pet-sprite')).toHaveCount(0)
+
   // 大肥鱼设置 → 切换为小格，恢复 Claude 立绘与动作
   await page.locator('.pet-more').click()
   await menu.getByRole('button', { name: '设置' }).click()

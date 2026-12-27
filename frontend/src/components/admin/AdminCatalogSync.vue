@@ -25,7 +25,7 @@ async function syncAll() {
   if (syncing.value) return
   syncing.value = true
   try {
-    const res = await api.post('/admin/catalog/sync')
+    const res = await api.post('/admin/catalog/sync', undefined, { timeout: 60000 })
     status.value = res
     const updated = res.updatedKinds || []
     if (updated.length) {

@@ -59,6 +59,14 @@ test('RBAC：普通用户无法访问管理后台，管理员可修改并重置�
     headers: { Authorization: `Bearer ${regData.token}` },
   })
   expect(forbidden.status()).toBe(403)
+  const forbiddenCatalog = await request.get('/api/admin/catalog/sync/status', {
+    headers: { Authorization: `Bearer ${regData.token}` },
+  })
+  expect(forbiddenCatalog.status()).toBe(403)
+  const forbiddenSync = await request.post('/api/admin/catalog/sync', {
+    headers: { Authorization: `Bearer ${regData.token}` },
+  })
+  expect(forbiddenSync.status()).toBe(403)
 
   await page.goto('/login')
   await page.getByPlaceholder('你的学号').fill(studentId)
@@ -79,6 +87,11 @@ test('RBAC：普通用户无法访问管理后台，管理员可修改并重置�
   await expect(page).toHaveURL(/\/admin$/, { timeout: 30_000 })
   await expect(page.locator('.admin-page')).toBeVisible()
   await expect(page.locator('.ov-card').first()).toBeVisible()
+  // 内容库自动更新面板：展示四类内容版本
+  const syncPanel = page.locator('.catalog-sync-panel')
+  await expect(syncPanel).toBeVisible({ timeout: 20_000 })
+  await expect(syncPanel.locator('.csp-item')).toHaveCount(4)
+  await expect(syncPanel).toContainText('2026 版')
 
   await page.getByRole('link', { name: '院校分数线' }).click()
   await expect(page.locator('.admin-table tbody tr').first()).toBeVisible({ timeout: 20_000 })
