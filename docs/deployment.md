@@ -83,6 +83,16 @@ bash scripts/backup.sh
 - 管理后台可执行「重建 RAG 索引」「运行 RAG 评测」；`POST /api/admin/rag/query` 用于检索调试。
 - Python AI 服务不暴露宿主机端口；所有内部接口要求 `X-Internal-Key`（两端一致）。
 
+## 内容库年度自动更新
+
+- 内置 `backend-java/src/main/resources/data/` 下 `schools.json`（院校分数线）、`routes.json`（学习路线）、`videos.json`（视频精讲）、`papers.json`（真题试卷）作为兜底数据，`meta.year` 表示内容版本年份（当前 2026；未填时从 `meta.years` 最大年份或 `meta.updatedAt` 推导）。
+- 配置 `SCHOOL_FEED_URL` / `ROUTE_FEED_URL` / `VIDEO_FEED_URL` / `PAPER_FEED_URL`（JSON 结构与对应数据文件一致）后，Java 服务启动 20 秒后及每 6 小时（`CATALOG_SYNC_INTERVAL_MS`，默认 `21600000`）自动拉取远端清单。
+- 仅当远端版本年份更大（如 2027），或同年但 `meta.updatedAt` 更新，且通过字段 / 数量 / id 唯一性校验时，才切换为最新快照并持久化到 Redis（`content:catalog:snapshot:{kind}`）与 MySQL（`gw_docs` 的 `catalog_snapshot`），同时触发 RAG 索引失效；拉取失败或校验不通过继续使用当前版本。
+- 院校分数线：新一年数据需在 `meta.years` 中加入新年份，并为院校补充 `score{年份}`（如 `score2027`）；前端与后台管理会自动读取最新年份、最新复试线与近三年均值，无需改代码。
+- 真题试卷：在 `papers` 中追加新一年试卷（含完整 `questions`）并更新 `meta.years`，用户端年份筛选、套卷模考与逐题练习会自动出现最新真题。
+- Docker Compose 默认把四个 Feed 指向本仓库 main 分支的对应数据文件：后续把新一年（如 2027）数据更新进仓库后，运行中的服务会自动切换到最新版，无需重新构建镜像；把某项 Feed 留空可关闭该项远端同步。
+- 管理后台「运营概览」底部展示四类内容库版本与最近检查状态，可点击「检查全部更新」（`POST /api/admin/catalog/sync`）；「视频管理」顶部也可单独检查视频更新；用户端视频页显示当前版本年份。
+
 ## 测试与 CI
 
 ```bash

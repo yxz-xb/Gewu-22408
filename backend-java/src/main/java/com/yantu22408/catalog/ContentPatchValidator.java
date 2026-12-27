@@ -42,7 +42,8 @@ public final class ContentPatchValidator {
         List<String> unknown = new ArrayList<>();
         while (names.hasNext()) {
             String k = names.next();
-            if (!ALLOWED.get(kind).contains(k)) unknown.add(k);
+            boolean dynamicScore = "school".equals(kind) && k.matches("score\\d{4}");
+            if (!ALLOWED.get(kind).contains(k) && !dynamicScore) unknown.add(k);
         }
         if (!unknown.isEmpty()) throw ApiException.badRequest("不允许修改的字段: " + String.join(", ", unknown));
         return switch (kind) {
@@ -154,7 +155,10 @@ public final class ContentPatchValidator {
                     }
                     out.set(k, clean);
                 }
-                default -> throw ApiException.badRequest("不允许修改的字段: " + k);
+                default -> {
+                    if (k.matches("score\\d{4}")) out.put(k, checkInt(k, v, 0, 500));
+                    else throw ApiException.badRequest("不允许修改的字段: " + k);
+                }
             }
         }
         return out;

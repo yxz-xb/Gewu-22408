@@ -8,13 +8,14 @@
 
 - **院校库**：82 所 22408 院校，985 / 211 / 双非分层，复试线趋势、招生人数、标签与对比收藏。
 - **学习路线**：7 条科目路线（数据结构 / 计组 / 操作系统 / 计网 / 高数 / 英语 / 政治），节点进度与学习计划。
-- **视频精讲**：20 节精选精讲 + 11 门 B 站原课分 P 讲次，图文脚本、B 站播放与课后练习，答题自动收录错题。
+- **视频精讲**：20 节精选精讲 + 11 门 B 站原课分 P 讲次，图文脚本、B 站播放与课后练习，答题自动收录错题；支持年度版本自动更新。
+- **内容库自动更新**：院校分数线、真题试卷、视频精讲、学习路线四类内容均支持远端 Feed 定时同步，新一年版本（如 2027 分数线 / 2027 真题 / 2027 课程 / 新路线）校验通过后自动切换并持久化，后台可手动「检查全部更新」。
 - **真题精编**：71 套历年真题（政治 / 英语二 / 数学二 / 408），单题 / 套卷练习、服务端判分、AI 错因分析、微课脚本与套卷报告。
 - **错题本**：自动收录、按科目 / 难度 / 题型 / 掌握度筛选，独立重做计时与掌握度更新，按 1—2—4—7—15—30 天间隔安排复习。
 - **笔记 / 生词本**：Markdown 笔记、搜索、来源关联；生词本三档掌握度、卡片复习、间隔复习调度与 AI 查词。
 - **仪表盘**：连续学习天数、今日目标、今日待复习提醒、周曲线、学科进度、薄弱点、推荐视频与每日计划。
 - **AI 助教**：SSE 流式问答、RAG 混合检索（向量 + 词法 + 重排）与可点击来源、会话历史、内容安全护栏、LLM 调用观测。
-- **管理后台**：RBAC 管理员登录、院校 / 分数线 / 题库 / 视频内容覆盖与重置、审计日志、用户角色管理、RAG 重建 / 评测、MySQL 补偿同步、Web Vitals 与指标面板。
+- **管理后台**：RBAC 管理员登录、院校 / 分数线 / 题库 / 视频内容覆盖与重置、视频库版本检查更新、审计日志、用户角色管理、RAG 重建 / 评测、MySQL 补偿同步、Web Vitals 与指标面板。
 
 ## 2. 技术架构
 
@@ -166,6 +167,8 @@
 | PATCH | `/api/admin/users/{uid}` | 调整角色（不可取消自己） |
 | GET | `/api/admin/overview`、`/api/admin/papers/{paperId}`、`/api/admin/overrides` | 概览、管理员试卷详情、覆盖列表 |
 | PATCH/DELETE | `/api/admin/schools/{id}`、`/api/admin/papers/{paperId}/questions/{qid}`、`/api/admin/videos/{id}`（及 `/override`） | 内容补丁 / 软删除 / 重置覆盖 |
+| GET/POST | `/api/admin/catalog/sync/status`、`/api/admin/catalog/sync` | 查看四类内容库版本与最近同步状态 / 立即检查全部更新（可选 `?kind=schools|routes|videos|papers`） |
+| GET/POST | `/api/admin/videos/sync/status`、`/api/admin/videos/sync` | 视频库版本与手动检查更新（`catalog/sync` 的视频别名） |
 | POST/GET | `/api/admin/rag/rebuild`、`/api/admin/rag/eval`、`/api/admin/rag/query` | RAG 运维（代理 Python） |
 | POST | `/api/admin/sync/flush` | 手动重放 MySQL 补偿队列 |
 | GET | `/api/admin/web-vitals`、`/api/admin/ai/observability` | Web Vitals 与 LLM 调用观测 |

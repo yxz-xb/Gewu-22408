@@ -34,10 +34,11 @@ public class AdminController {
     private final DbService db;
     private final AiClient aiClient;
     private final AuthController authController;
+    private final CatalogSyncService catalogSync;
 
     public AdminController(AuthService auth, LearningService learning, CatalogService catalog, ContentService content,
                            PersistenceService persistence, MetricsService metrics, RedisStore store, DbService db,
-                           AiClient aiClient, AuthController authController) {
+                           AiClient aiClient, AuthController authController, CatalogSyncService catalogSync) {
         this.auth = auth;
         this.learning = learning;
         this.catalog = catalog;
@@ -48,6 +49,7 @@ public class AdminController {
         this.db = db;
         this.aiClient = aiClient;
         this.authController = authController;
+        this.catalogSync = catalogSync;
     }
 
     // ---------------------------------------------------------------- overview
@@ -389,6 +391,50 @@ public class AdminController {
         out.put("reset", true);
         out.put("videoId", videoId);
         return out;
+    }
+
+    // ---------------------------------------------------------------- catalog auto sync
+
+    @GetMapping("/catalog/sync/status")
+    public ObjectNode catalogSyncStatus(@AdminUser ObjectNode admin) {
+        return catalogSync.status();
+    }
+
+    @PostMapping("/catalog/sync")
+    public ObjectNode catalogSync(@RequestParam(required = false) String kind, @AdminUser ObjectNode admin) {
+        ObjectNode res;
+        if (kind != null && !kind.isBlank()) {
+            res = catalogSync.syncKind(kind.trim());
+            recordSyncAudit(admin, kind.trim(), res);
+        } else {
+            res = catalogSync.syncAll();
+            for (String k : CatalogSyncService.KINDS) {
+                JsonNode r = res.path("results").path(k);
+                if (r.isObject()) recordSyncAudit(admin, k, (ObjectNode) r);
+            }
+        }
+        return res;
+    }
+
+    private void recordSyncAudit(ObjectNode admin, String kind, ObjectNode res) {
+        ObjectNode detail = JsonUtil.obj();
+        detail.put("kind", kind);
+        detail.put("result", JsonUtil.str(res, "result"));
+        detail.put("updated", JsonUtil.boolOf(res, "updated", false));
+        detail.put("currentYear", JsonUtil.intOf(res, "currentYear", 0));
+        content.recordAudit(admin, "content.catalog_sync", "catalog", kind, detail);
+    }
+
+    @GetMapping("/videos/sync/status")
+    public ObjectNode videoSyncStatus(@AdminUser ObjectNode admin) {
+        return catalogSync.statusKind("videos");
+    }
+
+    @PostMapping("/videos/sync")
+    public ObjectNode videoSync(@AdminUser ObjectNode admin) {
+        ObjectNode res = catalogSync.syncKind("videos");
+        recordSyncAudit(admin, "videos", res);
+        return res;
     }
 
     // ---------------------------------------------------------------- rag / sync / observability

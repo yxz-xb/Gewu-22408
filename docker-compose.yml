@@ -153,6 +153,13 @@ services:
       OUTBOX_MAX_SIZE: ${OUTBOX_MAX_SIZE:-2000}
       OUTBOX_MAX_RETRIES: ${OUTBOX_MAX_RETRIES:-5}
       SYNC_INTERVAL_MS: ${SYNC_INTERVAL_MS:-10000}
+      SCHOOL_FEED_URL: ${SCHOOL_FEED_URL:-https://raw.githubusercontent.com/yxz-xb/Gewu-22408/main/backend-java/src/main/resources/data/schools.json}
+      ROUTE_FEED_URL: ${ROUTE_FEED_URL:-https://raw.githubusercontent.com/yxz-xb/Gewu-22408/main/backend-java/src/main/resources/data/routes.json}
+      VIDEO_FEED_URL: ${VIDEO_FEED_URL:-https://raw.githubusercontent.com/yxz-xb/Gewu-22408/main/backend-java/src/main/resources/data/videos.json}
+      PAPER_FEED_URL: ${PAPER_FEED_URL:-https://raw.githubusercontent.com/yxz-xb/Gewu-22408/main/backend-java/src/main/resources/data/papers.json}
+      CATALOG_SYNC_ENABLED: ${CATALOG_SYNC_ENABLED:-true}
+      CATALOG_SYNC_INTERVAL_MS: ${CATALOG_SYNC_INTERVAL_MS:-21600000}
+      CATALOG_SYNC_INITIAL_DELAY_MS: ${CATALOG_SYNC_INITIAL_DELAY_MS:-20000}
       APP_STATIC_DIR: /app/frontend-dist
       TZ: Asia/Shanghai
     ports:

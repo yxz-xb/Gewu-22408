@@ -40,6 +40,15 @@ public class AppProps {
     private int outboxMaxRetries = 5;
     private int outboxMaxSize = 2000;
     private long syncIntervalMs = 10000;
+    private String schoolFeedUrl = "";
+    private String routeFeedUrl = "";
+    private String videoFeedUrl = "";
+    private String paperFeedUrl = "";
+    private boolean catalogSyncEnabled = true;
+    private long catalogSyncIntervalMs = 21600000L;
+    private long catalogFeedTimeoutMs = 10000L;
+    private int catalogFeedMaxBytes = 20 * 1024 * 1024;
+    private int catalogFeedMaxItems = 500;
     private String demoUid = "u_demo22408";
     private String demoStudentId = "202422408";
     private String demoPassword = "22408";
@@ -150,6 +159,24 @@ public class AppProps {
     public void setOutboxMaxSize(int outboxMaxSize) { this.outboxMaxSize = outboxMaxSize; }
     public long getSyncIntervalMs() { return syncIntervalMs; }
     public void setSyncIntervalMs(long syncIntervalMs) { this.syncIntervalMs = syncIntervalMs; }
+    public String getSchoolFeedUrl() { return schoolFeedUrl; }
+    public void setSchoolFeedUrl(String schoolFeedUrl) { this.schoolFeedUrl = schoolFeedUrl; }
+    public String getRouteFeedUrl() { return routeFeedUrl; }
+    public void setRouteFeedUrl(String routeFeedUrl) { this.routeFeedUrl = routeFeedUrl; }
+    public String getVideoFeedUrl() { return videoFeedUrl; }
+    public void setVideoFeedUrl(String videoFeedUrl) { this.videoFeedUrl = videoFeedUrl; }
+    public String getPaperFeedUrl() { return paperFeedUrl; }
+    public void setPaperFeedUrl(String paperFeedUrl) { this.paperFeedUrl = paperFeedUrl; }
+    public boolean isCatalogSyncEnabled() { return catalogSyncEnabled; }
+    public void setCatalogSyncEnabled(boolean catalogSyncEnabled) { this.catalogSyncEnabled = catalogSyncEnabled; }
+    public long getCatalogSyncIntervalMs() { return catalogSyncIntervalMs; }
+    public void setCatalogSyncIntervalMs(long catalogSyncIntervalMs) { this.catalogSyncIntervalMs = catalogSyncIntervalMs; }
+    public long getCatalogFeedTimeoutMs() { return catalogFeedTimeoutMs; }
+    public void setCatalogFeedTimeoutMs(long catalogFeedTimeoutMs) { this.catalogFeedTimeoutMs = catalogFeedTimeoutMs; }
+    public int getCatalogFeedMaxBytes() { return catalogFeedMaxBytes; }
+    public void setCatalogFeedMaxBytes(int catalogFeedMaxBytes) { this.catalogFeedMaxBytes = catalogFeedMaxBytes; }
+    public int getCatalogFeedMaxItems() { return catalogFeedMaxItems; }
+    public void setCatalogFeedMaxItems(int catalogFeedMaxItems) { this.catalogFeedMaxItems = catalogFeedMaxItems; }
     public String getDemoUid() { return demoUid; }
     public void setDemoUid(String demoUid) { this.demoUid = demoUid; }
     public String getDemoStudentId() { return demoStudentId; }

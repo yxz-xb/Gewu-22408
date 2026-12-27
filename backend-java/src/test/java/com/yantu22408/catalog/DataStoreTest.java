@@ -16,5 +16,6 @@ class DataStoreTest {
         assertEquals(20, store.videosRoot().path("videos").size(), "精选视频应为 20 节");
         assertEquals(71, store.papersRoot().path("papers").size(), "真题应为 71 套");
         assertTrue(store.videosRoot().path("meta").path("biliCourses").size() >= 11, "课程章节元数据应完整");
+        assertTrue(CatalogSyncService.yearOf(store.videosRoot()) >= 2026, "视频库应带版本年份");
     }
 }

@@ -35,12 +35,14 @@ public class CatalogService {
 
     private final DataStore store;
     private final ContentService content;
+    private final CatalogSyncService catalogSync;
     private final ObjectMapper mapper;
     private final AppProps props;
 
-    public CatalogService(DataStore store, ContentService content, AppProps props) {
+    public CatalogService(DataStore store, ContentService content, CatalogSyncService catalogSync, AppProps props) {
         this.store = store;
         this.content = content;
+        this.catalogSync = catalogSync;
         this.props = props;
         this.mapper = store.mapper();
     }
@@ -102,7 +104,7 @@ public class CatalogService {
         }
         int questionCount = 0;
         int papers = 0;
-        for (JsonNode p : store.papersRoot().path("papers")) {
+        for (JsonNode p : catalogSync.activeRoot("papers").path("papers")) {
             papers++;
             questionCount += p.path("questions").size();
         }
@@ -111,7 +113,7 @@ public class CatalogService {
         m.put("schools985", c985);
         m.put("schools211", c211);
         m.put("schoolsShuangfei", cSf);
-        m.put("tracks", size(store.routesRoot().path("tracks")));
+        m.put("tracks", size(catalogSync.activeRoot("routes").path("tracks")));
         m.put("videos", videosMerged().size());
         m.put("papers", papers);
         m.put("questions", questionCount);
@@ -120,11 +122,74 @@ public class CatalogService {
 
     // ---------------------------------------------------------------- schools
 
+    private ObjectNode publicMeta(String kind) {
+        JsonNode metaNode = catalogSync.activeRoot(kind).path("meta");
+        ObjectNode meta = metaNode.isObject() ? ((ObjectNode) metaNode).deepCopy() : JsonUtil.obj();
+        meta.remove("feedUrl");
+        return meta;
+    }
+
+    private ObjectNode schoolsMeta() {
+        ObjectNode meta = publicMeta("schools");
+        JsonNode root = catalogSync.activeRoot("schools");
+        int latestYear = CatalogSyncService.yearOf(root);
+        meta.put("latestYear", latestYear);
+        JsonNode national = root.path("meta").path("nationalLine" + latestYear);
+        if (!national.isObject()) national = root.path("meta").path("nationalLine2026");
+        if (national.isObject()) meta.set("nationalLine", national.deepCopy());
+        return meta;
+    }
+
+    /** 按 meta.years 动态计算院校最新年份/最新复试线/近三年均值，保证新一年数据无需改前端即可展示。 */
+    private ObjectNode decorateSchool(ObjectNode s) {
+        JsonNode meta = catalogSync.activeRoot("schools").path("meta");
+        List<Integer> years = new ArrayList<>();
+        JsonNode metaYears = meta.path("years");
+        if (metaYears.isArray()) {
+            for (JsonNode y : metaYears) {
+                int year = y.asInt(0);
+                if (year > 0 && s.has("score" + year)) years.add(year);
+            }
+        }
+        if (years.isEmpty()) {
+            for (int y = 2024; y <= 2026; y++) if (s.has("score" + y)) years.add(y);
+        }
+        if (years.isEmpty()) return s;
+        years.sort(Integer::compareTo);
+        int latestYear = years.get(years.size() - 1);
+        int prevYear = years.size() >= 2 ? years.get(years.size() - 2) : latestYear - 1;
+        int from = Math.max(0, years.size() - 3);
+        List<Integer> last3 = years.subList(from, years.size());
+        int sum = 0;
+        ArrayNode series = JsonUtil.arr();
+        for (int y : years) {
+            int score = JsonUtil.intOf(s, "score" + y, 0);
+            ObjectNode row = series.addObject();
+            row.put("year", y);
+            row.put("score", score);
+            if (y >= last3.get(0)) sum += score;
+        }
+        double avg = Math.round((double) sum / last3.size() * 10.0) / 10.0;
+        s.put("latestYear", latestYear);
+        s.put("latestScore", JsonUtil.intOf(s, "score" + latestYear, 0));
+        s.put("prevYear", prevYear);
+        s.put("prevScore", JsonUtil.intOf(s, "score" + prevYear, 0));
+        s.put("avgScore3y", avg);
+        s.set("scoreSeries", series);
+        ObjectNode singleLines = JsonUtil.objOf(s, "singleLines" + latestYear);
+        if (singleLines == null) singleLines = JsonUtil.objOf(s, "singleLines2026");
+        if (singleLines != null) {
+            s.set("singleLinesLatest", singleLines.deepCopy());
+            s.put("singleLinesYear", latestYear);
+        }
+        return s;
+    }
+
     public List<ObjectNode> allSchoolsMerged() {
         List<ObjectNode> out = new ArrayList<>();
-        for (JsonNode s : store.schoolsRoot().path("schools")) {
+        for (JsonNode s : catalogSync.activeRoot("schools").path("schools")) {
             ObjectNode merged = content.applySchool(s);
-            if (merged != null) out.add(merged);
+            if (merged != null) out.add(decorateSchool(merged));
         }
         return out;
     }
@@ -145,11 +210,11 @@ public class CatalogService {
             filtered.add(s);
         }
         Comparator<ObjectNode> cmp = switch (lower(sort)) {
-            case "score_asc" -> Comparator.comparingInt(n -> JsonUtil.intOf(n, "score2026", 0));
-            case "score_desc" -> Comparator.<ObjectNode>comparingInt(n -> JsonUtil.intOf(n, "score2026", 0)).reversed();
+            case "score_asc" -> Comparator.comparingInt(n -> JsonUtil.intOf(n, "latestScore", 0));
+            case "score_desc" -> Comparator.<ObjectNode>comparingInt(n -> JsonUtil.intOf(n, "latestScore", 0)).reversed();
             case "name" -> Comparator.comparing(n -> JsonUtil.str(n, "name"));
             default -> Comparator.<ObjectNode>comparingInt(n -> JsonUtil.boolOf(n, "featured", false) ? 0 : 1)
-                    .thenComparing(n -> -JsonUtil.intOf(n, "score2026", 0));
+                    .thenComparing(n -> -JsonUtil.intOf(n, "latestScore", 0));
         };
         filtered.sort(cmp);
 
@@ -165,9 +230,9 @@ public class CatalogService {
         ObjectNode stats = out.putObject("stats");
         stats.put("total", all.size());
         int sum = 0;
-        for (ObjectNode s : all) sum += JsonUtil.intOf(s, "score2026", 0);
+        for (ObjectNode s : all) sum += JsonUtil.intOf(s, "latestScore", 0);
         stats.put("avgScore", all.isEmpty() ? 0 : Math.round((double) sum / all.size()));
-        stats.set("meta", store.schoolsRoot().path("meta").deepCopy());
+        stats.set("meta", schoolsMeta());
         return out;
     }
 
@@ -180,17 +245,18 @@ public class CatalogService {
     }
 
     public ObjectNode school(String id) {
-        JsonNode raw = findById(store.schoolsRoot().path("schools"), id);
+        JsonNode raw = findById(catalogSync.activeRoot("schools").path("schools"), id);
         if (raw == null) throw ApiException.notFound("院校不存在: " + id);
         ObjectNode merged = content.applySchool(raw);
         if (merged == null) throw ApiException.notFound("院校不存在或已下线");
+        decorateSchool(merged);
         attachTrend(merged);
         return merged;
     }
 
     /** 管理员视角的原始院校数据（未叠加覆盖层，用于补丁基线与存在性校验）。 */
     public ObjectNode rawSchool(String id) {
-        JsonNode raw = findById(store.schoolsRoot().path("schools"), id);
+        JsonNode raw = findById(catalogSync.activeRoot("schools").path("schools"), id);
         if (raw == null) throw ApiException.notFound("院校不存在: " + id);
         ObjectNode out = ((ObjectNode) raw).deepCopy();
         attachTrend(out);
@@ -220,11 +286,13 @@ public class CatalogService {
     // ---------------------------------------------------------------- routes
 
     public ObjectNode routes() {
-        return store.routesRoot().deepCopy();
+        ObjectNode out = catalogSync.activeRoot("routes").deepCopy();
+        if (out.path("meta").isObject()) ((ObjectNode) out.path("meta")).remove("feedUrl");
+        return out;
     }
 
     public ObjectNode route(String trackId) {
-        JsonNode track = findById(store.routesRoot().path("tracks"), trackId);
+        JsonNode track = findById(catalogSync.activeRoot("routes").path("tracks"), trackId);
         if (track == null) throw ApiException.notFound("学习路线不存在: " + trackId);
         return ((ObjectNode) track).deepCopy();
     }
@@ -249,7 +317,7 @@ public class CatalogService {
 
     public List<ObjectNode> videosMerged() {
         List<ObjectNode> out = new ArrayList<>();
-        for (JsonNode v : store.videosRoot().path("videos")) {
+        for (JsonNode v : catalogSync.activeRoot("videos").path("videos")) {
             ObjectNode merged = content.applyVideo(v);
             if (merged != null) out.add(merged);
         }
@@ -297,14 +365,16 @@ public class CatalogService {
             String s = JsonUtil.str(v, "subject");
             bySubject.put(s, bySubject.path(s).asInt(0) + 1);
         }
-        out.set("courses", store.videosRoot().path("meta").path("biliCourses").deepCopy());
-        out.set("meta", store.videosRoot().path("meta").deepCopy());
+        out.set("courses", catalogSync.activeRoot("videos").path("meta").path("biliCourses").deepCopy());
+        ObjectNode metaCopy = ((ObjectNode) catalogSync.activeRoot("videos").path("meta")).deepCopy();
+        metaCopy.remove("feedUrl");
+        out.set("meta", metaCopy);
         return out;
     }
 
     /** 公开视频详情：叠加覆盖层、附带所属课程元数据，并剥离课后题答案与解析。 */
     public ObjectNode videoPublic(String id) {
-        JsonNode raw = findById(store.videosRoot().path("videos"), id);
+        JsonNode raw = findById(catalogSync.activeRoot("videos").path("videos"), id);
         if (raw == null) throw ApiException.notFound("视频不存在: " + id);
         ObjectNode merged = content.applyVideo(raw);
         if (merged == null) throw ApiException.notFound("视频不存在或已下线");
@@ -317,7 +387,7 @@ public class CatalogService {
     private void attachBiliCourse(ObjectNode out) {
         String courseId = JsonUtil.str(out, "biliCourseId");
         if (courseId.isEmpty()) return;
-        JsonNode course = findById(store.videosRoot().path("meta").path("biliCourses"), courseId);
+        JsonNode course = findById(catalogSync.activeRoot("videos").path("meta").path("biliCourses"), courseId);
         if (course != null) out.set("biliCourse", course.deepCopy());
     }
 
@@ -333,7 +403,7 @@ public class CatalogService {
     }
 
     public ObjectNode videoFull(String id) {
-        JsonNode raw = findById(store.videosRoot().path("videos"), id);
+        JsonNode raw = findById(catalogSync.activeRoot("videos").path("videos"), id);
         if (raw == null) throw ApiException.notFound("视频不存在: " + id);
         ObjectNode merged = content.applyVideo(raw);
         if (merged == null) throw ApiException.notFound("视频不存在或已下线");
@@ -342,7 +412,7 @@ public class CatalogService {
 
     /** 管理员视角的原始视频数据（未叠加覆盖层）。 */
     public ObjectNode rawVideo(String id) {
-        JsonNode raw = findById(store.videosRoot().path("videos"), id);
+        JsonNode raw = findById(catalogSync.activeRoot("videos").path("videos"), id);
         if (raw == null) throw ApiException.notFound("视频不存在: " + id);
         return ((ObjectNode) raw).deepCopy();
     }
@@ -366,7 +436,7 @@ public class CatalogService {
 
     public List<JsonNode> coursesMeta() {
         List<JsonNode> out = new ArrayList<>();
-        for (JsonNode c : store.videosRoot().path("meta").path("biliCourses")) out.add(c);
+        for (JsonNode c : catalogSync.activeRoot("videos").path("meta").path("biliCourses")) out.add(c);
         return out;
     }
 
@@ -562,7 +632,7 @@ public class CatalogService {
 
     public List<ObjectNode> papersMerged() {
         List<ObjectNode> out = new ArrayList<>();
-        for (JsonNode p : store.papersRoot().path("papers")) {
+        for (JsonNode p : catalogSync.activeRoot("papers").path("papers")) {
             ObjectNode merged = content.applyPaper(p);
             if (merged != null) out.add(merged);
         }
@@ -668,11 +738,12 @@ public class CatalogService {
         for (ObjectNode p : merged) allArr.add(p);
         out.set("facets", paperFacets(allArr));
         out.set("stats", paperStats(allArr));
+        out.set("meta", publicMeta("papers"));
         return out;
     }
 
     public ObjectNode paperPublic(String id) {
-        JsonNode raw = findById(store.papersRoot().path("papers"), id);
+        JsonNode raw = findById(catalogSync.activeRoot("papers").path("papers"), id);
         if (raw == null) throw ApiException.notFound("试卷不存在: " + id);
         ObjectNode merged = content.applyPaper(raw);
         ObjectNode out = merged == null ? ((ObjectNode) raw).deepCopy() : merged;
@@ -689,7 +760,7 @@ public class CatalogService {
     }
 
     public ObjectNode paperFull(String id) {
-        JsonNode raw = findById(store.papersRoot().path("papers"), id);
+        JsonNode raw = findById(catalogSync.activeRoot("papers").path("papers"), id);
         if (raw == null) throw ApiException.notFound("试卷不存在: " + id);
         ObjectNode merged = content.applyPaper(raw);
         return merged == null ? ((ObjectNode) raw).deepCopy() : merged;
@@ -697,7 +768,7 @@ public class CatalogService {
 
     /** 管理员视角的原始试卷数据（未叠加覆盖层）。 */
     public ObjectNode rawPaperFull(String id) {
-        JsonNode raw = findById(store.papersRoot().path("papers"), id);
+        JsonNode raw = findById(catalogSync.activeRoot("papers").path("papers"), id);
         if (raw == null) throw ApiException.notFound("试卷不存在: " + id);
         return ((ObjectNode) raw).deepCopy();
     }
@@ -710,7 +781,7 @@ public class CatalogService {
         out.put("word", word);
         out.put("found", false);
         if (target.isEmpty()) return out;
-        for (JsonNode p : store.papersRoot().path("papers")) {
+        for (JsonNode p : catalogSync.activeRoot("papers").path("papers")) {
             for (JsonNode passage : p.path("passages")) {
                 JsonNode vocab = passage.path("vocab");
                 if (!vocab.isObject()) continue;
@@ -758,7 +829,7 @@ public class CatalogService {
                 o.put("url", "/schools?id=" + JsonUtil.str(s, "id"));
             }
         }
-        for (JsonNode t : store.routesRoot().path("tracks")) {
+        for (JsonNode t : catalogSync.activeRoot("routes").path("tracks")) {
             if (tracks.size() >= 5) break;
             String hay = (JsonUtil.str(t, "name") + " " + JsonUtil.str(t, "description") + " "
                     + JsonUtil.str(t, "subjectName") + " " + text(t, "tags")).toLowerCase(Locale.ROOT);

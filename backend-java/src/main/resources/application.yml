@@ -52,6 +52,16 @@ app:
   outbox-max-retries: ${OUTBOX_MAX_RETRIES:5}
   outbox-max-size: ${OUTBOX_MAX_SIZE:2000}
   sync-interval-ms: ${SYNC_INTERVAL_MS:10000}
+  school-feed-url: ${SCHOOL_FEED_URL:}
+  route-feed-url: ${ROUTE_FEED_URL:}
+  video-feed-url: ${VIDEO_FEED_URL:}
+  paper-feed-url: ${PAPER_FEED_URL:}
+  catalog-sync-enabled: ${CATALOG_SYNC_ENABLED:true}
+  catalog-sync-interval-ms: ${CATALOG_SYNC_INTERVAL_MS:21600000}
+  catalog-sync-initial-delay-ms: ${CATALOG_SYNC_INITIAL_DELAY_MS:20000}
+  catalog-feed-timeout-ms: ${CATALOG_FEED_TIMEOUT_MS:10000}
+  catalog-feed-max-bytes: ${CATALOG_FEED_MAX_BYTES:20971520}
+  catalog-feed-max-items: ${CATALOG_FEED_MAX_ITEMS:500}
   demo-uid: u_demo22408
   demo-student-id: "202422408"
   demo-password: "22408"

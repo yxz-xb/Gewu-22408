@@ -93,6 +93,10 @@ AI 问答限流 30 次/分钟，AI 查词 120 次/分钟；输入超长或命中
 | PATCH | `/api/admin/papers/{paperId}/questions/{qid}` | 题目补丁（支持软删除） |
 | DELETE | `/api/admin/papers/{paperId}/questions/{qid}/override` | 重置题目覆盖 |
 | PATCH | `/api/admin/videos/{id}` / DELETE `/api/admin/videos/{id}/override` | 视频补丁 / 重置 |
+| GET | `/api/admin/catalog/sync/status` | 四类内容库（schools / routes / videos / papers）当前版本、来源、最近检查时间与结果 |
+| POST | `/api/admin/catalog/sync?kind=` | 立即检查全部或指定内容库，版本更新时自动切换并写审计 |
+| GET | `/api/admin/videos/sync/status` | 视频库当前版本、来源、最近检查时间与结果 |
+| POST | `/api/admin/videos/sync` | 立即检查远端视频清单，版本更新时自动切换并写审计 |
 | POST | `/api/admin/rag/rebuild` | 重建 RAG 索引并写审计 |
 | POST | `/api/admin/rag/eval` | 运行 RAG 评测集（Hit@k / MRR）并写审计 |
 | GET | `/api/admin/rag/query?q=&k=` | RAG 检索调试 |
