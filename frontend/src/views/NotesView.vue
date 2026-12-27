@@ -213,7 +213,7 @@ function switchTab(tab) {
 const vocabLoading = ref(false)
 const vocabError = ref('')
 const vocabItems = ref([])
-const vocabStats = ref({ total: 0, 生疏: 0, 熟悉: 0, 掌握: 0 })
+const vocabStats = ref({ total: 0, 生疏: 0, 熟悉: 0, 掌握: 0, dueCount: 0 })
 const vocabLoaded = ref(false)
 const statusFilter = ref('')
 const vocabSearch = ref('')
@@ -239,7 +239,9 @@ const vocabFiltered = computed(() => {
   const arr = [...vocabItems.value]
   if (vocabSort.value === 'alpha') arr.sort((a, b) => String(a.word || '').localeCompare(String(b.word || '')))
   else if (vocabSort.value === 'reviews') arr.sort((a, b) => (b.reviewCount || 0) - (a.reviewCount || 0))
-  else arr.sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')))
+  else if (vocabSort.value === 'due') {
+    arr.sort((a, b) => Number(Boolean(b.due)) - Number(Boolean(a.due)) || String(a.nextReviewAt || '').localeCompare(String(b.nextReviewAt || '')))
+  } else arr.sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')))
   return arr
 })
 
@@ -251,7 +253,7 @@ async function loadVocab() {
     const res = await api.get('/vocab', { status: statusFilter.value, q: vocabSearch.value.trim() })
     if (seq !== vocabSeq) return
     vocabItems.value = res.items || []
-    vocabStats.value = res.stats || { total: 0, 生疏: 0, 熟悉: 0, 掌握: 0 }
+    vocabStats.value = res.stats || { total: 0, 生疏: 0, 熟悉: 0, 掌握: 0, dueCount: 0 }
     vocabLoaded.value = true
   } catch (e) {
     if (seq === vocabSeq) vocabError.value = e.message || '生词本加载失败'
@@ -299,7 +301,10 @@ async function cycleStatus(item) {
     const res = await api.patch(`/vocab/${encodeURIComponent(item.word)}`, { status: next })
     vocabStats.value = res.stats
     const local = vocabItems.value.find((v) => v.word === item.word)
-    if (local) local.status = next
+    if (local) {
+      local.status = next
+      if (next === '生疏') local.due = true
+    }
     if (statusFilter.value && next !== statusFilter.value) await loadVocab()
   } catch (e) {
     ui.toast(e.message || '更新失败', 'error')
@@ -546,10 +551,11 @@ onBeforeUnmount(() => {
         <div class="vb-ico"><BookMarked :size="22" /></div>
         <div class="vb-text">
           <b>我的生词本</b>
-          <p>在英语二阅读中点击不认识的单词查看释义，点击「收藏到生词本」后才会收录到这里；用右侧卡片按 1—2—4—7 天节奏复习，逐步从「生疏」升到「掌握」。</p>
+          <p>在英语二阅读中点击不认识的单词查看释义，点击「收藏到生词本」后才会收录到这里；用右侧卡片按 1—2—4—7—15—30 天间隔复习，逐步从「生疏」升到「掌握」。</p>
         </div>
         <div class="vb-mini">
-          <span><b class="display">{{ vocabStats['生疏'] || 0 }}</b>待复习</span>
+          <span><b class="display">{{ vocabStats.dueCount || 0 }}</b>今日待复习</span>
+          <span><b class="display">{{ vocabStats['生疏'] || 0 }}</b>生疏词</span>
           <span><b class="display">{{ vocabStats['熟悉'] || 0 }}</b>巩固中</span>
           <span><b class="display">{{ vocabStats['掌握'] || 0 }}</b>已掌握</span>
         </div>
@@ -591,6 +597,7 @@ onBeforeUnmount(() => {
             </button>
             <select v-model="vocabSort" class="select vocab-sort" aria-label="排序方式">
               <option value="recent">最近收藏优先</option>
+              <option value="due">待复习优先</option>
               <option value="alpha">按字母 A → Z</option>
               <option value="reviews">复习次数最多</option>
             </select>
@@ -616,6 +623,7 @@ onBeforeUnmount(() => {
                   <span class="wr-word">{{ w.displayWord || w.word }}</span>
                   <span v-if="w.phonetic" class="wr-phonetic">{{ w.phonetic }}</span>
                   <span v-if="w.pos" class="wr-pos">{{ w.pos }}</span>
+                  <span v-if="w.due" class="wr-due">今日待复习</span>
                 </div>
                 <div class="wr-meaning">{{ w.contextMeaning || w.meaning || '暂无释义' }}</div>
                 <div v-if="w.commonMeanings?.length" class="wr-common">
@@ -654,7 +662,7 @@ onBeforeUnmount(() => {
           <template v-if="!queue.length">
             <div class="review-idle">
               <div class="ri-art"><BookMarked :size="34" /></div>
-              <b>按 1—2—4—7 天节奏复习</b>
+              <b>按 1—2—4—7—15—30 天间隔复习</b>
               <p>系统会优先安排「生疏」词。看到单词先回忆词义，再翻面核对；认识就升一级，不认识就回到生疏，下次再来。</p>
               <div class="review-plan">
                 <span><i class="dot" style="background:#C9502C" /> 生疏 → 认识后变熟悉</span>
@@ -910,6 +918,7 @@ onBeforeUnmount(() => {
 .vb-mini { display: flex; gap: 18px; flex: none; }
 .vb-mini span { text-align: center; font-size: 10.5px; color: var(--ink-3); }
 .vb-mini b { display: block; font-family: var(--font-display); font-size: 23px; font-weight: 600; color: var(--ink); line-height: 1.1; }
+.wr-due { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 6px; font-size: 10px; font-weight: 700; color: #7c571b; background: var(--gold-soft); }
 .vocab-sort { height: 30px; width: auto; min-width: 134px; font-size: 11.5px; border-radius: 9px; background-color: var(--surface-2); margin-left: auto; }
 .word-row { transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s var(--ease); }
 .word-row:hover { border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); box-shadow: 0 12px 24px -20px rgba(27, 41, 38, 0.45); transform: translateY(-1px); }

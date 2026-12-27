@@ -292,6 +292,7 @@ public class LearningService {
                     doc.put("firstWrongAt", firstWrong.isEmpty() ? ts : firstWrong);
                     doc.put("lastWrongAt", ts);
                     doc.put("lastPracticedAt", ts);
+                    ReviewSchedule.apply(doc, false, ts);
                     if (!doc.has("note")) doc.put("note", "");
                     store.hPutJson(wrongKey, qid, doc);
                     persistence.persistDoc(uid, "wrong", qid, doc, ts);
@@ -301,6 +302,7 @@ public class LearningService {
                     prev.put("lastPracticedAt", ts);
                     prev.put("userAnswer", JsonUtil.str(item, "userAnswer"));
                     if (JsonUtil.intOf(prev, "correctStreak", 0) >= 2) prev.put("mastered", true);
+                    ReviewSchedule.apply(prev, true, ts);
                     store.hPutJson(wrongKey, qid, prev);
                     persistence.persistDoc(uid, "wrong", qid, prev, ts);
                 }
@@ -350,6 +352,12 @@ public class LearningService {
         out.put("lastWrongAt", lw.isEmpty() ? lastAt : lw);
         out.put("lastPracticedAt", lp.isEmpty() ? lastAt : lp);
         out.put("note", JsonUtil.str(raw, "note"));
+        out.put("reviewReps", JsonUtil.intOf(raw, "reviewReps", 0));
+        out.put("reviewInterval", JsonUtil.intOf(raw, "reviewInterval", 0));
+        String lastReviewed = JsonUtil.str(raw, "lastReviewedAt");
+        out.put("lastReviewedAt", lastReviewed.isEmpty() ? out.path("lastPracticedAt").asText("") : lastReviewed);
+        out.put("nextReviewAt", JsonUtil.str(raw, "nextReviewAt"));
+        out.put("due", ReviewSchedule.isDue(out, TimeUtil.now()));
         return out;
     }
 
@@ -400,6 +408,15 @@ public class LearningService {
         String sortMode = sort == null ? "default" : sort;
         if ("recent".equals(sortMode)) {
             rows.sort((a, b) -> JsonUtil.str(b, "lastWrongAt").compareTo(JsonUtil.str(a, "lastWrongAt")));
+        } else if ("due".equals(sortMode)) {
+            rows.sort((a, b) -> {
+                int da = JsonUtil.boolOf(a, "due", false) ? 0 : 1;
+                int db = JsonUtil.boolOf(b, "due", false) ? 0 : 1;
+                if (da != db) return Integer.compare(da, db);
+                int byNext = JsonUtil.str(a, "nextReviewAt").compareTo(JsonUtil.str(b, "nextReviewAt"));
+                if (byNext != 0) return byNext;
+                return JsonUtil.str(a, "questionId").compareTo(JsonUtil.str(b, "questionId"));
+            });
         } else if ("wrong".equals(sortMode)) {
             rows.sort(Comparator.comparingInt((ObjectNode r) -> -JsonUtil.intOf(r, "occurrenceCount", 0))
                     .thenComparingInt(r -> difficultyRank(JsonUtil.str(r, "difficulty"))));
@@ -418,7 +435,7 @@ public class LearningService {
         }
 
         ObjectNode stats = JsonUtil.obj();
-        int masteredCount = 0, totalWrongTimes = 0, totalPractice = 0;
+        int masteredCount = 0, totalWrongTimes = 0, totalPractice = 0, dueCount = 0;
         Map<String, Integer> bySubject = new LinkedHashMap<>();
         for (String s : SUBJECT_ORDER) bySubject.put(s, 0);
         Map<String, Integer> byType = new LinkedHashMap<>();
@@ -426,6 +443,7 @@ public class LearningService {
         for (ObjectNode r : rows) {
             boolean m = JsonUtil.boolOf(r, "mastered", false);
             if (m) masteredCount++;
+            if (JsonUtil.boolOf(r, "due", false)) dueCount++;
             totalWrongTimes += JsonUtil.intOf(r, "occurrenceCount", 0);
             totalPractice += JsonUtil.intOf(r, "practiceCount", 0);
             bySubject.merge(JsonUtil.str(r, "subject"), 1, Integer::sum);
@@ -436,6 +454,7 @@ public class LearningService {
         stats.put("total", rows.size());
         stats.put("mastered", masteredCount);
         stats.put("unmastered", rows.size() - masteredCount);
+        stats.put("dueCount", dueCount);
         stats.put("totalWrongTimes", totalWrongTimes);
         stats.put("totalPractice", totalPractice);
         stats.set("bySubject", mapToObjInt(bySubject));
@@ -498,6 +517,11 @@ public class LearningService {
         if (mastered != null) {
             local.put("mastered", mastered);
             local.put("correctStreak", mastered ? Math.max(JsonUtil.intOf(local, "correctStreak", 0), 2) : 0);
+            if (!mastered) {
+                local.put("reviewReps", 0);
+                local.put("reviewInterval", 0);
+                local.put("nextReviewAt", TimeUtil.nowIso());
+            }
         }
         if (note != null) local.put("note", note.length() > 500 ? note.substring(0, 500) : note);
         store.hPutJson(kWrongs(uid), questionId, local);
@@ -694,18 +718,21 @@ public class LearningService {
     // ---------------------------------------------------------------- vocab
 
     public ObjectNode vocabStats(Map<String, ObjectNode> vocab) {
-        int sheng = 0, shu = 0, zhang = 0;
+        int sheng = 0, shu = 0, zhang = 0, due = 0;
+        java.time.LocalDateTime now = TimeUtil.now();
         for (ObjectNode v : vocab.values()) {
             String st = JsonUtil.str(v, "status", "生疏");
             if ("生疏".equals(st)) sheng++;
             else if ("熟悉".equals(st)) shu++;
             else if ("掌握".equals(st)) zhang++;
+            if (ReviewSchedule.isDue(v, now)) due++;
         }
         ObjectNode out = JsonUtil.obj();
         out.put("total", vocab.size());
         out.put("生疏", sheng);
         out.put("熟悉", shu);
         out.put("掌握", zhang);
+        out.put("dueCount", due);
         return out;
     }
 
@@ -719,6 +746,8 @@ public class LearningService {
             items.removeIf(v -> !JsonUtil.str(v, "word").toLowerCase().contains(kw)
                     && !JsonUtil.str(v, "meaning").toLowerCase().contains(kw));
         }
+        java.time.LocalDateTime now = TimeUtil.now();
+        for (ObjectNode v : items) v.put("due", ReviewSchedule.isDue(v, now));
         items.sort((a, b) -> JsonUtil.str(b, "addedAt").compareTo(JsonUtil.str(a, "addedAt")));
         ObjectNode out = JsonUtil.obj();
         ArrayNode arr = out.putArray("items");
@@ -777,6 +806,7 @@ public class LearningService {
         doc.put("lastSeenAt", ts);
         doc.put("reviewCount", 0);
         doc.putNull("lastReviewedAt");
+        ReviewSchedule.init(doc, ts, true);
         ArrayNode sources = doc.putArray("sources");
         if (source != null) sources.add(source.deepCopy());
         store.hPutJson(key, w, doc);
@@ -807,7 +837,7 @@ public class LearningService {
         item.put("status", status);
         item.put("reviewCount", JsonUtil.intOf(item, "reviewCount", 0) + 1);
         String ts = TimeUtil.nowIso();
-        item.put("lastReviewedAt", ts);
+        ReviewSchedule.apply(item, known, ts);
         store.hPutJson(key, w, item);
         persistence.persistDoc(uid, "vocab", w, item, ts);
         ObjectNode out = JsonUtil.obj();
@@ -825,6 +855,11 @@ public class LearningService {
             String status = JsonUtil.str(body, "status");
             if (!VOCAB_STATUSES.contains(status)) throw ApiException.badRequest("状态仅支持 生疏 / 熟悉 / 掌握");
             item.put("status", status);
+            if ("生疏".equals(status)) {
+                item.put("reviewReps", 0);
+                item.put("reviewInterval", 0);
+                item.put("nextReviewAt", TimeUtil.nowIso());
+            }
         }
         for (String f : List.of("meaning", "phonetic", "example")) {
             if (body.has(f) && !body.get(f).isNull()) item.put(f, JsonUtil.str(body, f));
@@ -1173,6 +1208,8 @@ public class LearningService {
         Map<String, ObjectNode> activity = store.hGetAllJson(kActivity(uid));
         Map<String, ObjectNode> notes = store.hGetAllJson(kNotes(uid));
         Map<String, ObjectNode> vocab = store.hGetAllJson(kVocab(uid));
+        persistence.hydrateHash(uid, "wrong", kWrongs(uid));
+        Map<String, ObjectNode> wrongDocs = store.hGetAllJson(kWrongs(uid));
         List<ObjectNode> attempts = listAttempts(uid, 60, false);
         List<ObjectNode> completed = new ArrayList<>();
         for (ObjectNode a : attempts) if ("completed".equals(JsonUtil.str(a, "status"))) completed.add(a);
@@ -1334,6 +1371,13 @@ public class LearningService {
         stats.put("accuracy", accuracy);
         stats.put("notesCount", notes.size());
         stats.put("vocabCount", vocab.size());
+        java.time.LocalDateTime dueNow = TimeUtil.now();
+        int wrongDue = 0, vocabDue = 0;
+        for (ObjectNode w : wrongDocs.values()) if (ReviewSchedule.isDue(w, dueNow)) wrongDue++;
+        for (ObjectNode v : vocab.values()) if (ReviewSchedule.isDue(v, dueNow)) vocabDue++;
+        stats.put("wrongDue", wrongDue);
+        stats.put("vocabDue", vocabDue);
+        stats.put("dueReviews", wrongDue + vocabDue);
         stats.put("completedVideos", completedVideoIds.size());
         stats.put("completedPapers", completedPapers);
         stats.put("routeDone", routeProgress.size());

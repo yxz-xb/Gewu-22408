@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   ArrowRight, ArrowUpRight, CalendarDays, Check, Clock3, Flame, Sparkles, Target, PlayCircle,
   FileText, ChevronRight, BrainCircuit, BookOpen, AlertCircle, RefreshCw, Loader2, Route as RouteIcon,
+  RotateCcw, BookMarked,
 } from 'lucide-vue-next'
 import api from '@/api'
 import { useAuthStore } from '@/stores/auth'
@@ -234,6 +235,25 @@ onMounted(load)
             <span>今日已完成 <b class="latin">{{ today.questions }}</b> 题 · 观看 <b class="latin">{{ today.videos }}</b> 节视频</span>
             <router-link to="/routes" class="link-more">调整路线 <ArrowUpRight :size="13" /></router-link>
           </div>
+        </div>
+      </section>
+
+      <!-- 今日待复习（间隔复习调度） -->
+      <section v-if="stats.dueReviews" class="review-strip card">
+        <div class="review-main">
+          <span class="review-ico"><RotateCcw :size="18" /></span>
+          <div>
+            <b>今日待复习 {{ stats.dueReviews }} 项</b>
+            <span>按 1—2—4—7—15—30 天间隔安排：错题 {{ stats.wrongDue || 0 }} 道 · 生词 {{ stats.vocabDue || 0 }} 个</span>
+          </div>
+        </div>
+        <div class="review-actions">
+          <button v-if="stats.wrongDue" class="btn btn-soft btn-sm" @click="router.push('/wrongs')">
+            <RotateCcw :size="14" /> 复习错题
+          </button>
+          <button v-if="stats.vocabDue" class="btn btn-soft btn-sm" @click="router.push({ path: '/notes', query: { tab: 'vocab' } })">
+            <BookMarked :size="14" /> 复习生词
+          </button>
         </div>
       </section>
 
@@ -1053,6 +1073,23 @@ onMounted(load)
 .ai-tip {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 12px 24px -22px rgba(23, 33, 30, 0.35);
 }
+
+.review-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--primary-soft), var(--surface) 62%);
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--line));
+}
+.review-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.review-ico { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: var(--surface); color: var(--primary-dark); flex: none; box-shadow: var(--shadow-xs); }
+.review-main b { display: block; font-family: var(--font-serif); font-size: 14px; color: var(--ink); }
+.review-main span { display: block; margin-top: 2px; font-size: 11.5px; color: var(--ink-3); }
+.review-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 @media (max-width: 1120px) {
   .hero-grid,

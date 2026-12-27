@@ -136,7 +136,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       <div class="wb-stat-card main">
         <div class="wb-sc-ico"><ClipboardList :size="20" /></div>
         <div><b class="display">{{ stats.total || 0 }}</b><span>累计收录错题</span></div>
-        <div class="wb-sc-sub">按科目分组 · 由易到难排序</div>
+        <div class="wb-sc-sub">今日待复习 {{ stats.dueCount ?? 0 }} 题 · 按科目分组</div>
       </div>
       <div class="wb-stat-card">
         <div class="wb-sc-ico amber"><Target :size="19" /></div>
@@ -185,6 +185,7 @@ onBeforeUnmount(() => clearTimeout(timer))
           <option value="default">默认：科目 → 易到难</option>
           <option value="wrong">出错次数最多</option>
           <option value="practice">练习次数最多</option>
+          <option value="due">待复习优先</option>
           <option value="recent">最近出错优先</option>
         </select>
         <button v-if="hasFilter" class="btn btn-ghost btn-sm" @click="clearFilters"><X :size="13" /> 清空</button>
@@ -239,6 +240,7 @@ onBeforeUnmount(() => clearTimeout(timer))
                 <span v-if="item.subSubjectName" class="wb-badge soft">{{ item.subSubjectName }}</span>
                 <span v-if="item.mastered" class="wb-badge done"><Check :size="11" /> 已掌握</span>
                 <span v-else class="wb-badge todo"><RotateCcw :size="11" /> 待攻克</span>
+                <span v-if="item.due && !item.mastered" class="wb-badge due">今日待复习</span>
               </div>
               <div class="wb-item-actions">
                 <button class="wb-icon-btn" :title="item.mastered ? '标记为待攻克' : '标记为已掌握'" :disabled="busyId === item.questionId" @click="toggleMastered(item)">
@@ -371,6 +373,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 .wb-badge.diff-hard { background: var(--primary-soft); color: var(--primary-dark); }
 .wb-badge.done { background: var(--green-soft); color: #23614d; }
 .wb-badge.todo { background: var(--primary-soft); color: var(--primary-dark); }
+.wb-badge.due { background: var(--gold-soft); color: #7c571b; }
 .wb-item-actions { display: flex; gap: 4px; flex: none; }
 .wb-icon-btn { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--ink-3); background: var(--surface-2); border: 1px solid var(--line); transition: all 0.18s; }
 .wb-icon-btn:hover { color: var(--green); border-color: var(--green); }
