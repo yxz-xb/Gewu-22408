@@ -1,0 +1,8 @@
+大肥鱼（shenshen）角色与动作素材来源说明
+========================================
+
+本目录中的大肥鱼角色立绘与动作视频（anim/*.webm、sprite.png、avatar.png）取自开源项目 dsh-pet
+（https://github.com/BingXing-ai/claude-desk-pet 同类桌宠生态 / dsh-pet 桌面宠物），
+角色素材遵循 CC BY-NC-SA 4.0（署名-非商业性使用-相同方式共享）许可，仅供非商业学习与演示使用。
+
+小格（Claude 橙发形象）素材来自 claude-desk-pet（MIT License），见上级目录 LICENSE.txt。

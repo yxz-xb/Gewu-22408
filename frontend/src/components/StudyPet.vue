@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Settings2,
   ArrowLeft,
+  ArrowLeftRight,
   MoreHorizontal,
 } from 'lucide-vue-next'
 import api from '@/api'
@@ -26,7 +27,42 @@ const route = useRoute()
 const STORAGE_KEY = 'yantu_pet_settings_v1'
 const STORAGE_VERSION = 2
 const GREET_KEY = 'yantu_pet_greeted_v1'
-const AVATAR = '/pet/avatar.png'
+const PET_PERSONAS = {
+  claude: {
+    key: 'claude',
+    name: '小格',
+    avatar: '/pet/avatar.png',
+    sprite: '',
+    idleVideo: '',
+    videoBase: '/pet/anim/',
+    videos: { lion: 'lion.webm' },
+  },
+  fish: {
+    key: 'fish',
+    name: '大肥鱼',
+    avatar: '/pet/fish/avatar.png',
+    sprite: '/pet/fish/sprite.png',
+    idleVideo: '/pet/fish/anim/idle.webm',
+    videoBase: '/pet/fish/anim/',
+    videos: {
+      lion: 'lion.webm',
+      spin: 'spin.webm',
+      flower: 'flower.webm',
+      fireworks: 'fireworks.webm',
+      dance: 'dance.webm',
+      sleep: 'sleep.webm',
+      study: 'study.webm',
+      cheer: 'cheer.webm',
+      startle: 'startle.webm',
+      stretch: 'stretch.webm',
+      jump: 'jump.webm',
+      shy: 'shy.webm',
+      pout: 'pout.webm',
+      tickle: 'tickle.webm',
+      napwake: 'napwake.webm',
+    },
+  },
+}
 const FX_SIZE = 320
 const FX_INTERVALS = {
   lion: 680,
@@ -275,6 +311,7 @@ const ready = ref(false)
 const hidden = ref(false)
 const sizeKey = ref('md')
 const soundOn = ref(false)
+const persona = ref('claude')
 const x = ref(0)
 const y = ref(0)
 const menuOpen = ref(false)
@@ -328,11 +365,22 @@ let lastClickKey = ''
 
 const petHeight = computed(() => SIZE_MAP[sizeKey.value] || SIZE_MAP.md)
 const petBoxW = computed(() => Math.round(petHeight.value * 0.76))
+const personaMeta = computed(() => PET_PERSONAS[persona.value] || PET_PERSONAS.claude)
+const personaName = computed(() => personaMeta.value.name)
+const personaAvatar = computed(() => personaMeta.value.avatar)
 const activeVideo = computed(() => {
-  if (!activeAction.value || videoFailed.value) return ''
-  // 只播放已重绘为 Claude 形象的动作视频，其余动作走 Claude 立绘 + 特效
-  const file = ACTION_VIDEOS[activeAction.value]
-  return file ? ANIM_BASE + file : ''
+  if (videoFailed.value) return ''
+  const meta = personaMeta.value
+  // 大肥鱼模式：待机循环原版待机视频，动作播放对应原版 webm
+  if (persona.value === 'fish') {
+    if (!activeAction.value) return meta.idleVideo
+    const file = meta.videos[activeAction.value]
+    return file ? meta.videoBase + file : meta.idleVideo
+  }
+  // 小格模式：仅舞狮头播放已重绘的 Claude 视频，其余动作走 Claude 立绘 + 特效
+  if (!activeAction.value) return ''
+  const file = meta.videos[activeAction.value]
+  return file ? meta.videoBase + file : ''
 })
 const usingVideo = computed(() => Boolean(activeVideo.value))
 const videoHeight = computed(() => Math.round(petHeight.value / 0.76))
@@ -377,7 +425,7 @@ const panelStyle = computed(() => {
 
 const menuStyle = computed(() => {
   const w = Math.min(288, Math.max(236, viewport.w - 24))
-  const h = menuView.value === 'settings' ? 252 : 492
+  const h = menuView.value === 'settings' ? 300 : 492
   let left = x.value + petBoxW.value / 2 - w / 2
   left = Math.min(Math.max(12, left), Math.max(12, viewport.w - w - 12))
   let top = y.value - h - 14
@@ -422,6 +470,7 @@ function saveSettings() {
         hidden: hidden.value,
         size: sizeKey.value,
         sound: soundOn.value,
+        persona: persona.value,
       })
     )
   } catch {
@@ -445,6 +494,7 @@ function loadSettings() {
   if (SIZE_MAP[settings.size]) sizeKey.value = settings.size
   soundOn.value = Boolean(settings.sound)
   hidden.value = Boolean(settings.hidden)
+  persona.value = settings.persona === 'fish' ? 'fish' : 'claude'
 }
 
 /* ---------------- 音效 ---------------- */
@@ -952,7 +1002,7 @@ function finishAction() {
   videoLoadTimer = 0
   activeAction.value = ''
   actionFrameIndex.value = 0
-  videoReady.value = false
+  videoReady.value = persona.value === 'fish'
   videoFailed.value = false
   clearFx()
   if (!sending.value && !dragging.value && !fling.active) setState(ambientState(), 0)
@@ -993,7 +1043,32 @@ function playAction(kind) {
   } else if (['fireworks', 'dance', 'flower', 'spin', 'cheer', 'jump', 'stretch'].includes(kind)) {
     playSound('done')
   }
-  if (ACTION_VIDEOS[kind]) {
+  if (persona.value === 'fish') {
+    // 大肥鱼模式：动作播放原版动作视频，加载失败时展示静态立绘并按时长结束
+    nextTick(() => {
+      const video = actionVideoRef.value
+      if (!video) {
+        startFishFallback(kind)
+        return
+      }
+      try {
+        video.loop = false
+        video.currentTime = 0
+        video.playbackRate = 1
+        const played = video.play()
+        if (played && typeof played.catch === 'function') {
+          played.catch(() => {
+            if (activeAction.value === kind && !videoReady.value) startFishFallback(kind)
+          })
+        }
+      } catch {
+        startFishFallback(kind)
+      }
+    })
+    videoLoadTimer = window.setTimeout(() => {
+      if (activeAction.value === kind && !videoReady.value) startFishFallback(kind)
+    }, 2200)
+  } else if (ACTION_VIDEOS[kind]) {
     nextTick(() => {
       const video = actionVideoRef.value
       if (!video) {
@@ -1001,6 +1076,7 @@ function playAction(kind) {
         return
       }
       try {
+        video.loop = false
         video.currentTime = 0
         video.playbackRate = 1
         const played = video.play()
@@ -1022,9 +1098,15 @@ function playAction(kind) {
   }
 }
 
+function startFishFallback(kind) {
+  videoFailed.value = true
+  clearTimeout(actionTimer)
+  actionTimer = window.setTimeout(finishAction, ACTION_DURATIONS[kind] || 4200)
+}
+
 function onActionVideoReady() {
-  if (!activeAction.value) return
   videoReady.value = true
+  if (!activeAction.value) return
   clearTimeout(videoLoadTimer)
   clearTimeout(actionTimer)
   // 兜底：视频正常 10 秒左右结束，避免 ended 事件丢失导致动作卡住
@@ -1033,8 +1115,50 @@ function onActionVideoReady() {
 
 function onActionVideoError() {
   clearTimeout(videoLoadTimer)
+  if (persona.value === 'fish') {
+    videoFailed.value = true
+    if (activeAction.value) startFishFallback(activeAction.value)
+    return
+  }
   if (activeAction.value) startSpriteAction(activeAction.value)
 }
+
+// 切换大肥鱼 / 小格形象：保留位置、大小等设置，立即切换对应动作素材与头像
+function switchPersona(target) {
+  if (!PET_PERSONAS[target] || persona.value === target) return
+  finishAction()
+  persona.value = target
+  menuOpen.value = false
+  menuView.value = 'actions'
+  videoFailed.value = false
+  videoReady.value = false
+  saveSettings()
+  if (target === 'fish') {
+    showBubble('大肥鱼来啦！接下来由我陪你一起学习～', 4200)
+  } else {
+    showBubble('小格回来啦！继续一起加油～', 4200)
+  }
+}
+
+// 大肥鱼待机视频随形象/动作切换后自动循环播放
+watch([activeVideo, persona], async () => {
+  if (!activeVideo.value) return
+  await nextTick()
+  const video = actionVideoRef.value
+  if (!video) return
+  const isIdle = persona.value === 'fish' && !activeAction.value
+  video.loop = isIdle
+  if (!isIdle) return
+  try {
+    if (video.getAttribute('src') === activeVideo.value) {
+      video.currentTime = 0
+      const played = video.play()
+      if (played && typeof played.catch === 'function') played.catch(() => {})
+    }
+  } catch {
+    /* 自动播放失败时保留静态立绘 */
+  }
+})
 
 function playClickResponse() {
   if (hidden.value || dragging.value || fling.active) return
@@ -1091,7 +1215,7 @@ function toggleChat() {
     if (!messages.value.length) {
       messages.value.push({
         role: 'assistant',
-        content: '嗨，我是小格～ 学习上遇到问题、需要规划，或者想被鼓励，都可以告诉我。',
+        content: `嗨，我是${personaName.value}～ 学习上遇到问题、需要规划，或者想被鼓励，都可以告诉我。`,
       })
     }
     nextTick(() => {
@@ -1550,7 +1674,11 @@ onMounted(() => {
       /* 忽略存储异常 */
     }
     if (!greeted) {
-      cheer('嗨，我是小格，你的 AI 学习搭子～ 单击互动，双击随机动作，右键或长按打开菜单。', 'cheer', 6800)
+      cheer(
+        `嗨，我是${personaName.value}，你的 AI 学习搭子～ 单击互动，双击随机动作，右键或长按打开菜单。`,
+        'cheer',
+        6800
+      )
     } else {
       showRouteTip()
     }
@@ -1599,15 +1727,15 @@ watch(
           v-if="chatOpen"
           class="pet-chat"
           :style="panelStyle"
-          aria-label="小格 AI 学习搭子对话"
+          :aria-label="`${personaName} AI 学习搭子对话`"
           @pointerdown.stop
           @click.stop
         >
           <header class="pc-head">
             <div class="pc-id">
-              <span class="pc-avatar-wrap"><img :src="AVATAR" alt="" /></span>
+              <span class="pc-avatar-wrap"><img :src="personaAvatar" alt="" /></span>
               <div>
-                <b>小格 · AI 学习搭子</b>
+                <b>{{ personaName }} · AI 学习搭子</b>
                 <span><i class="pc-online" /> 在线陪你学习</span>
               </div>
             </div>
@@ -1622,7 +1750,7 @@ watch(
           <div ref="chatBody" class="pc-body">
             <div v-for="(m, i) in messages" :key="i" class="pc-msg" :class="m.role">
               <template v-if="m.role === 'assistant'">
-                <img class="pc-msg-avatar" :src="AVATAR" alt="小格" />
+                <img class="pc-msg-avatar" :src="personaAvatar" :alt="personaName" />
                 <div class="pc-bubble">
                   <div v-if="m.pending" class="pc-typing"><span /><span /><span /></div>
                   <MarkdownView v-else :content="m.content" />
@@ -1646,14 +1774,14 @@ watch(
               ref="inputEl"
               v-model="input"
               rows="1"
-              placeholder="问小格：这道题怎么做 / 帮我安排今天…"
+              :placeholder="`问${personaName}：这道题怎么做 / 帮我安排今天…`"
               @keydown.enter.exact.prevent="send()"
             />
             <button type="submit" :disabled="sending || !input.trim()" aria-label="发送">
               <Send :size="15" />
             </button>
           </form>
-          <div class="pc-foot">回答由 AI 生成，仅供学习参考 · 拖动小格可换位置</div>
+          <div class="pc-foot">回答由 AI 生成，仅供学习参考 · 拖动{{ personaName }}可换位置</div>
         </section>
       </transition>
 
@@ -1674,7 +1802,7 @@ watch(
             <template v-if="menuView === 'actions'">
               <header class="pa-head">
                 <div class="pa-title">
-                  <b>小格 · 想做什么？</b>
+                  <b>{{ personaName }} · 想做什么？</b>
                   <span>点一下，我陪你玩会儿或帮你学习</span>
                 </div>
                 <button type="button" class="pa-close" aria-label="关闭菜单" @click="menuOpen = false">
@@ -1720,8 +1848,8 @@ watch(
                   <ArrowLeft :size="14" />
                 </button>
                 <div class="pa-title">
-                  <b>小格设置</b>
-                  <span>调整大小、提示音和位置</span>
+                  <b>{{ personaName }}设置</b>
+                  <span>调整形象、大小、提示音和位置</span>
                 </div>
                 <button type="button" class="pa-close" aria-label="关闭设置" @click="menuOpen = false">
                   <X :size="14" />
@@ -1741,6 +1869,15 @@ watch(
                   </button>
                 </div>
               </div>
+              <button
+                type="button"
+                class="pa-set-item"
+                @click="switchPersona(persona === 'claude' ? 'fish' : 'claude')"
+              >
+                <ArrowLeftRight :size="15" />
+                <span>{{ persona === 'claude' ? '切换为大肥鱼' : '切换为小格' }}</span>
+                <em>{{ persona === 'claude' ? '大肥鱼' : '小格' }}</em>
+              </button>
               <button type="button" class="pa-set-item" @click="toggleSound">
                 <component :is="soundOn ? Volume2 : VolumeX" :size="15" />
                 <span>提示音</span>
@@ -1750,9 +1887,9 @@ watch(
                 <RotateCcw :size="15" /><span>回到默认位置</span>
               </button>
               <button type="button" class="pa-set-item danger" @click="hidePet">
-                <Minus :size="15" /><span>隐藏小格</span>
+                <Minus :size="15" /><span>隐藏{{ personaName }}</span>
               </button>
-              <div class="pa-tip">拖动小格可移动，甩出去会在窗口边缘反弹</div>
+              <div class="pa-tip">拖动{{ personaName }}可移动，甩出去会在窗口边缘反弹</div>
             </template>
           </div>
         </transition>
@@ -1763,7 +1900,9 @@ watch(
           :style="{ height: petHeight + 'px' }"
           role="button"
           tabindex="0"
-          :aria-label="menuOpen ? '关闭小格功能菜单' : '小格：单击互动，双击随机动作，右键或长按打开菜单'"
+          :aria-label="
+            menuOpen ? `关闭${personaName}功能菜单` : `${personaName}：单击互动，双击随机动作，右键或长按打开菜单`
+          "
           @pointerdown="onPetPointerDown"
           @click.stop
           @contextmenu.prevent="toggleMenu"
@@ -1772,15 +1911,26 @@ watch(
         >
           <span class="pet-shadow" />
           <span
-            v-if="activeAction && !usingVideo"
+            v-if="activeAction && !usingVideo && persona === 'claude'"
             class="pet-aura"
             :class="'aura-' + activeAction"
             aria-hidden="true"
           />
-          <canvas v-if="!usingVideo" ref="fxCanvas" class="pet-fx" width="320" height="320" aria-hidden="true" />
+          <canvas
+            v-if="!usingVideo && persona === 'claude'"
+            ref="fxCanvas"
+            class="pet-fx"
+            width="320"
+            height="320"
+            aria-hidden="true"
+          />
 
           <transition name="pet-pop">
-            <div v-if="activeAction === 'lion' && !usingVideo" class="pet-lion" aria-hidden="true">
+            <div
+              v-if="activeAction === 'lion' && !usingVideo && persona === 'claude'"
+              class="pet-lion"
+              aria-hidden="true"
+            >
               <svg viewBox="0 0 140 120">
                 <defs>
                   <radialGradient id="lionFace" cx="50%" cy="42%" r="62%">
@@ -1848,6 +1998,7 @@ watch(
             <div
               v-if="
                 !usingVideo &&
+                persona === 'claude' &&
                 (activeAction === 'sleep' || (activeAction === 'napwake' && displaySpriteKey === 'sleep'))
               "
               class="pet-zzz"
@@ -1857,13 +2008,13 @@ watch(
             </div>
           </transition>
 
-          <div v-if="!usingVideo" class="pet-float" :class="floatClasses">
+          <div v-if="!usingVideo" class="pet-float" :class="persona === 'fish' ? '' : floatClasses">
             <img
-              :key="displaySpriteKey"
-              :src="displaySprite"
+              :key="persona === 'fish' ? 'fish' : displaySpriteKey"
+              :src="persona === 'fish' ? personaMeta.sprite : displaySprite"
               class="pet-sprite"
               :style="{ height: petHeight + 'px' }"
-              :alt="`小格 · ${spriteLabel}`"
+              :alt="`${personaName} · ${persona === 'fish' ? '待机' : spriteLabel}`"
               draggable="false"
             />
           </div>
@@ -1872,6 +2023,7 @@ watch(
               ref="actionVideoRef"
               class="pet-video"
               :src="activeVideo"
+              :loop="persona === 'fish' && !activeAction"
               :style="{ height: videoHeight + 'px', top: -Math.round(videoHeight * 0.158) + 'px' }"
               autoplay
               muted
@@ -1890,7 +2042,7 @@ watch(
           type="button"
           class="pet-more"
           title="打开菜单（右键 / 长按）"
-          aria-label="打开小格菜单"
+          :aria-label="`打开${personaName}菜单`"
           @pointerdown.stop
           @click.stop="toggleMenu"
         >
@@ -1908,12 +2060,12 @@ watch(
         v-if="ready && hidden"
         type="button"
         class="pet-restore"
-        title="召唤小格"
-        aria-label="召唤小格"
+        :title="`召唤${personaName}`"
+        :aria-label="`召唤${personaName}`"
         @click="restorePet"
       >
-        <span class="pet-restore-avatar"><img :src="AVATAR" alt="" /></span>
-        <span>召唤小格</span>
+        <span class="pet-restore-avatar"><img :src="personaAvatar" alt="" /></span>
+        <span>召唤{{ personaName }}</span>
       </button>
     </transition>
   </teleport>

@@ -87,3 +87,73 @@ test('网页宠：Claude 动作池、舞狮头 Claude 视频与随机点击回�
 
   expect(pageErrors, `页面出现运行时错误: ${pageErrors.join(' | ')}`).toEqual([])
 })
+
+// 形象切换：小格设置里切换大肥鱼后播放原版大肥鱼动作、头像/隐藏入口同步切换，大肥鱼设置可切回小格
+test('网页宠：设置中可切换小格与大肥鱼形象并联动动作与头像', async ({ page, request }) => {
+  const suffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`
+  const studentId = `ef_${suffix}`
+  const password = 'e2ePass123'
+  const pageErrors = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+
+  const reg = await request.post('/api/auth/register', {
+    data: { name: 'E2E 形象同学', school: '格物测试大学', studentId, password },
+  })
+  expect(reg.ok(), await reg.text()).toBeTruthy()
+
+  await page.goto('/login')
+  await page.getByPlaceholder('你的学号').fill(studentId)
+  await page.getByPlaceholder('你的密码').fill(password)
+  await page.getByRole('button', { name: '登录并继续学习' }).click()
+  await expect(page).toHaveURL(/\/$/)
+
+  const stage = page.locator('.pet-stage')
+  const menu = page.locator('.pet-actions')
+  await expect(stage).toBeVisible()
+  await expect(page.locator('.pet-sprite')).toBeVisible()
+
+  // 小格设置 → 切换为大肥鱼
+  await page.locator('.pet-more').click()
+  await menu.getByRole('button', { name: '设置' }).click()
+  await menu.getByRole('button', { name: /切换为大肥鱼/ }).click()
+  await expect(menu).toHaveCount(0)
+  await expect(page.locator('video.pet-video')).toHaveAttribute('src', /\/pet\/fish\/anim\/idle\.webm$/)
+  await expect(page.locator('.pet-sprite')).toHaveCount(0)
+
+  // 聊天头像与名称切换为大肥鱼
+  await page.locator('.pet-more').click()
+  await menu.getByRole('button', { name: /AI 问答/ }).click()
+  await expect(page.locator('.pc-head img')).toHaveAttribute('src', /\/pet\/fish\/avatar\.png$/)
+  await expect(page.locator('.pc-head b')).toContainText('大肥鱼')
+  await page.getByRole('button', { name: '收起对话' }).click()
+
+  // 大肥鱼模式下动作播放原版大肥鱼 webm
+  await stage.click({ button: 'right' })
+  await page.locator('.pa-action', { hasText: '凭空生花' }).click()
+  await expect(page.locator('video.pet-video')).toHaveAttribute('src', /\/pet\/fish\/anim\/flower\.webm$/)
+  await expect(page.locator('.pet-bubble').filter({ hasText: '凭空生花' })).toBeVisible()
+  await expect(page.locator('.pet-sprite')).toHaveCount(0)
+
+  // 隐藏后出现「召唤大肥鱼」且头像同步更换
+  await page.locator('.pet-more').click()
+  await menu.getByRole('button', { name: '设置' }).click()
+  await menu.getByRole('button', { name: /隐藏大肥鱼/ }).click()
+  const restore = page.locator('.pet-restore')
+  await expect(restore).toBeVisible()
+  await expect(restore).toContainText('召唤大肥鱼')
+  await expect(restore.locator('img')).toHaveAttribute('src', /\/pet\/fish\/avatar\.png$/)
+  await restore.click()
+  await expect(page.locator('video.pet-video')).toHaveAttribute('src', /\/pet\/fish\/anim\/idle\.webm$/)
+
+  // 大肥鱼设置 → 切换为小格，恢复 Claude 立绘与动作
+  await page.locator('.pet-more').click()
+  await menu.getByRole('button', { name: '设置' }).click()
+  await menu.getByRole('button', { name: /切换为小格/ }).click()
+  await expect(page.locator('.pet-sprite')).toBeVisible()
+  await expect(page.locator('video.pet-video')).toHaveCount(0)
+  await page.locator('.pet-more').click()
+  await menu.getByRole('button', { name: /AI 问答/ }).click()
+  await expect(page.locator('.pc-head img')).toHaveAttribute('src', /\/pet\/avatar\.png$/)
+
+  expect(pageErrors, `页面出现运行时错误: ${pageErrors.join(' | ')}`).toEqual([])
+})
