@@ -97,7 +97,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       <div>
         <div class="kicker">PAST PAPERS · {{ yearRange }}</div>
         <h1>真题模考</h1>
-        <p class="lead">收录 22408 组合 2009—2026 年全部可获取统考真题：政治、数学二、408 各 18 届，英语二自 2010 年开考起共 17 届；共 71 套全卷、2754 道真题。套卷模考严格计时，提交后生成 AI 成绩报告；逐题练习即时批改并给出完整解析。</p>
+        <p class="lead">收录 22408 组合 {{ yearRange }} 年可获取统考真题，共 {{ totalPapers }} 套全卷、{{ totalQuestions }} 道真题；新一年真题发布后自动同步。套卷模考严格计时，提交后生成 AI 成绩报告；逐题练习即时批改并给出完整解析。</p>
       </div>
       <div class="paper-stats">
         <div class="pstat"><b class="display">{{ totalPapers }}</b><span>套历年真题</span></div>
@@ -241,7 +241,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       </article>
     </div>
 
-    <p class="paper-disclaimer"><AlertCircle :size="13" /> 题库已按年份逐卷核对：政治、数学二、408 覆盖 2009—2026 年全部 18 届，英语二覆盖 2010—2026 年全部 17 届；408 图示题按公开整理版本文字化还原，政治分析题与英语写作提供参考答案/范文，仅供学习参考；各卷来源标注于卡片与详情中，请以教育部考试院官方原卷为准。</p>
+    <p class="paper-disclaimer"><AlertCircle :size="13" /> 题库已按年份逐卷核对，当前覆盖 {{ yearRange }} 年统考真题；408 图示题按公开整理版本文字化还原，政治分析题与英语写作提供参考答案/范文，仅供学习参考；各卷来源标注于卡片与详情中，请以教育部考试院官方原卷为准。</p>
   </div>
 </template>
 

@@ -4,6 +4,7 @@ import { RefreshCw } from 'lucide-vue-next'
 import api from '@/api'
 import { useUiStore } from '@/stores/ui'
 import AdminOverview from '@/components/admin/AdminOverview.vue'
+import AdminCatalogSync from '@/components/admin/AdminCatalogSync.vue'
 
 const ui = useUiStore()
 const overview = ref(null)
@@ -88,5 +89,6 @@ onMounted(() => loadOverview())
       @eval-rag="evalRag"
       @flush-sync="flushSync"
     />
+    <AdminCatalogSync v-if="!loading" @changed="loadOverview(true)" />
   </div>
 </template>

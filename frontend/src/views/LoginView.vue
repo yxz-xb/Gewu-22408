@@ -166,7 +166,7 @@ async function adminLogin() {
         <div class="preview-card plan-preview">
           <div class="pc-kicker">今日计划 · 已完成 2/3</div>
           <div class="pc-row"><span class="pc-check done"><Check :size="11" /></span><span>高数 · 极限计算七大方法</span></div>
-          <div class="pc-row"><span class="pc-check done"><Check :size="11" /></span><span>2026 英语二阅读精析</span></div>
+          <div class="pc-row"><span class="pc-check done"><Check :size="11" /></span><span>英语二阅读精析</span></div>
           <div class="pc-row"><span class="pc-check" /><span>操作系统 · PV 操作专项</span></div>
         </div>
 

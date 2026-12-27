@@ -15,7 +15,7 @@ let timer = null
 let seq = 0
 
 const quickLinks = [
-  { type: 'quick', title: '2026 年 408 真题精编', subtitle: '开始一套限时模考', url: '/papers', icon: FileText },
+  { type: 'quick', title: '最新 408 真题精编', subtitle: '开始一套限时模考', url: '/papers', icon: FileText },
   { type: 'quick', title: '操作系统 · 学习路线', subtitle: '查看阶段任务与配套视频', url: '/routes/os', icon: Route },
   { type: 'quick', title: '华中科技大学 · 院校详情', subtitle: '历年复试线与趋势', url: '/schools', icon: Building2 },
   { type: 'quick', title: 'AI 助教 · 学情诊断', subtitle: '分析薄弱点并生成计划', url: '/ai', icon: NotebookPen },

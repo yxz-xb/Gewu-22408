@@ -113,7 +113,10 @@ onMounted(load)
   <div class="page videos-page">
     <div class="page-head">
       <div>
-        <div class="kicker">LECTURE LIBRARY · 视频精讲</div>
+        <div class="kicker">
+          LECTURE LIBRARY · 视频精讲
+          <span v-if="data.meta?.year" class="edition-chip">{{ data.meta.year }} 版</span>
+        </div>
         <h1>视频精讲</h1>
         <p class="lead">每门课程完整列出从第一章到最后一章的章节目录；点击任意章节，直接进入该章第一讲的课堂。每节精讲都配有独立的图文精讲，系统讲解本节主要内容。</p>
       </div>
@@ -274,6 +277,7 @@ onMounted(load)
 .chapter-item:hover .ch-go { background: var(--c); color: #fff8ef; transform: translateX(2px); }
 .video-foot-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 20px; font-size: 11.5px; color: var(--ink-3); text-align: center; }
 .video-foot-note svg { color: var(--primary); flex: none; }
+.edition-chip { display: inline-flex; align-items: center; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-dark); font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; vertical-align: middle; }
 
 @media (max-width: 1000px) {
   .head-stats { display: none; }

@@ -337,7 +337,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload)
               <label>目标院校</label>
               <select v-model="form.targetSchoolId" class="select" @change="markDirty">
                 <option value="">暂未设置目标院校</option>
-                <option v-for="s in schools" :key="s.id" :value="s.id">{{ s.name }} · {{ s.province }} · {{ s.level }} · 2026 复试线 {{ s.score2026 }}</option>
+                <option v-for="s in schools" :key="s.id" :value="s.id">{{ s.name }} · {{ s.province }} · {{ s.level }} · {{ s.latestYear || 2026 }} 复试线 {{ s.latestScore ?? s.score2026 }}</option>
               </select>
               <span class="field-hint">目标院校会同步显示在侧边栏与学习总览；也可以在「院校库」中随时更改。</span>
             </div>

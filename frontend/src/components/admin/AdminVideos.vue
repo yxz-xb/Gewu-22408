@@ -14,6 +14,8 @@ const keyword = ref('')
 const onlyEdited = ref(false)
 const editing = ref(null)
 const saving = ref(false)
+const syncStatus = ref(null)
+const syncing = ref(false)
 
 const editedCount = computed(() => videos.value.filter((v) => v.hasOverride).length)
 
@@ -110,7 +112,40 @@ async function resetOverride(v) {
   }
 }
 
-onMounted(load)
+async function loadSyncStatus() {
+  try {
+    syncStatus.value = await api.get('/admin/videos/sync/status')
+  } catch (e) {
+    // 状态加载失败不影响视频列表
+  }
+}
+
+async function checkUpdate() {
+  if (syncing.value) return
+  syncing.value = true
+  try {
+    const res = await api.post('/admin/videos/sync')
+    syncStatus.value = res
+    if (res.updated) {
+      ui.toast(res.message || `已切换到 ${res.currentYear} 版视频库`)
+      await load(true)
+      emit('changed')
+    } else if (res.result === 'failed') {
+      ui.toast(res.message || '检查更新失败', 'error')
+    } else {
+      ui.toast(res.message || '当前已是最新版本', 'info')
+    }
+  } catch (e) {
+    ui.toast(e.message || '检查更新失败', 'error')
+  } finally {
+    syncing.value = false
+  }
+}
+
+onMounted(() => {
+  load()
+  loadSyncStatus()
+})
 </script>
 
 <template>
@@ -140,6 +175,27 @@ onMounted(load)
           <em>筛选后的视频数量</em>
         </div>
       </div>
+    </div>
+
+    <div class="admin-card video-sync-card">
+      <div class="vs-main">
+        <span class="vs-badge">{{ syncStatus?.currentYear || '—' }} 版</span>
+        <div>
+          <b>视频库年度自动更新</b>
+          <span v-if="syncStatus">
+            {{ syncStatus.source === 'remote' ? '已切换到远端最新视频库' : '当前使用内置视频库' }}
+            · {{ syncStatus.videos }} 节精讲 / {{ syncStatus.courses }} 门课程 ·
+            {{ syncStatus.lastCheckAt ? `最近检查 ${syncStatus.lastCheckAt}` : '尚未检查' }}
+            <template v-if="syncStatus.lastResult === 'failed' && syncStatus.lastError">
+              · 上次失败：{{ syncStatus.lastError }}
+            </template>
+          </span>
+          <span v-else>正在读取视频库版本…</span>
+        </div>
+      </div>
+      <button class="admin-btn sm" :disabled="syncing" @click="checkUpdate">
+        <RefreshCw :size="12" :class="{ spin: syncing }" /> {{ syncing ? '检查中…' : '检查视频更新' }}
+      </button>
     </div>
 
     <div class="admin-card">
@@ -242,5 +298,42 @@ onMounted(load)
 <style scoped>
 .cell-ops .admin-btn + .admin-btn {
   margin-left: 6px;
+}
+.video-sync-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.vs-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.vs-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft, #f7e7dc);
+  color: var(--primary-dark, #a8421f);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.vs-main b {
+  display: block;
+  font-size: 13px;
+  color: var(--ink, #1f2a26);
+}
+.vs-main span:not(.vs-badge) {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--ink-3, #6b7772);
 }
 </style>

@@ -14,6 +14,7 @@ const keyword = ref('')
 const onlyEdited = ref(false)
 const editing = ref(null)
 const saving = ref(false)
+const latestYear = ref(2026)
 
 const editedCount = computed(() => items.value.filter((s) => s.hasOverride).length)
 
@@ -36,6 +37,7 @@ async function load(silent = false) {
   try {
     const res = await api.get('/schools', { sort: 'name' })
     items.value = res.items || []
+    if (res.stats?.meta?.latestYear) latestYear.value = res.stats.meta.latestYear
   } catch (e) {
     ui.toast(e.message || '院校加载失败', 'error')
   } finally {
@@ -44,12 +46,22 @@ async function load(silent = false) {
   }
 }
 
+function scoreYear(s) {
+  return s.latestYear || latestYear.value
+}
+function scoreOf(s) {
+  return s[`score${scoreYear(s)}`] ?? s.latestScore ?? '—'
+}
+
 function edit(s) {
+  const year = scoreYear(s)
   editing.value = {
     id: s.id,
     name: s.name,
     tier: s.tier || '',
-    score2026: s.score2026 ?? '',
+    year,
+    scoreKey: `score${year}`,
+    score: s[`score${year}`] ?? s.latestScore ?? '',
     enrollCount: s.enrollCount ?? '',
     tags: (s.tags || []).join('，'),
     description: s.description || '',
@@ -62,7 +74,7 @@ async function save() {
   const e = editing.value
   const orig = items.value.find((x) => x.id === e.id) || {}
   const patch = {}
-  if (e.score2026 !== '' && Number(e.score2026) !== Number(orig.score2026)) patch.score2026 = Number(e.score2026)
+  if (e.score !== '' && Number(e.score) !== Number(orig[e.scoreKey])) patch[e.scoreKey] = Number(e.score)
   if (e.enrollCount !== '' && Number(e.enrollCount) !== Number(orig.enrollCount))
     patch.enrollCount = Number(e.enrollCount)
   if (e.tier && e.tier !== (orig.tier || '')) patch.tier = e.tier
@@ -165,7 +177,7 @@ onMounted(load)
               <th>地区</th>
               <th>层次</th>
               <th>梯度</th>
-              <th>2026 复试线</th>
+              <th>{{ latestYear }} 复试线</th>
               <th>招生</th>
               <th>状态</th>
               <th>操作</th>
@@ -187,7 +199,7 @@ onMounted(load)
                 <span v-else class="muted">—</span>
               </td>
               <td>
-                <span class="cell-num">{{ s.score2026 ?? '—' }}</span>
+                <span class="cell-num">{{ scoreOf(s) }}</span>
               </td>
               <td>{{ s.enrollCount ?? '—' }}</td>
               <td>
@@ -213,7 +225,7 @@ onMounted(load)
           <button class="admin-icon-btn" @click="editing = null"><X :size="16" /></button>
         </header>
         <div class="admin-form-grid">
-          <label>2026 复试线<input v-model="editing.score2026" type="number" /></label>
+          <label>{{ editing.year }} 复试线<input v-model="editing.score" type="number" /></label>
           <label>
             梯度
             <select v-model="editing.tier">

@@ -41,6 +41,36 @@ const levels = computed(() => data.value.facets?.levels || [])
 const tiers = computed(() => data.value.facets?.tiers || [])
 const stats = computed(() => data.value.stats || {})
 const meta = computed(() => stats.value.meta || {})
+const scoreYears = computed(() => {
+  const ys = meta.value?.years
+  if (Array.isArray(ys) && ys.length) return [...ys].map(Number).filter(Boolean).sort((a, b) => a - b).slice(-3)
+  const first = data.value.items?.[0]
+  if (first?.scoreSeries?.length) return first.scoreSeries.map((x) => x.year).slice(-3)
+  return [2024, 2025, 2026]
+})
+const latestYear = computed(() => meta.value?.latestYear || scoreYears.value[scoreYears.value.length - 1] || 2026)
+function schoolYear(s) {
+  return s.latestYear || latestYear.value
+}
+function schoolLatestScore(s) {
+  return s.latestScore ?? s[`score${schoolYear(s)}`] ?? '—'
+}
+function scoreFor(s, year) {
+  if (s[`score${year}`] != null) return s[`score${year}`]
+  const row = (s.scoreSeries || []).find((x) => x.year === year)
+  return row ? row.score : '—'
+}
+function scoreSeries(s) {
+  if (Array.isArray(s.scoreSeries) && s.scoreSeries.length) return s.scoreSeries.slice(-3)
+  return scoreYears.value.map((y) => ({ year: y, score: scoreFor(s, y) }))
+}
+function scoreRangeLabel(s) {
+  const ys = scoreSeries(s)
+  return ys.length ? `${ys[0].year} — ${ys[ys.length - 1].year}` : `${scoreYears.value[0]} — ${scoreYears.value[scoreYears.value.length - 1]}`
+}
+function latestSingleLines(s) {
+  return s.singleLinesLatest || s[`singleLines${schoolYear(s)}`] || s.singleLines2026
+}
 const hasFilter = computed(() => Boolean(filters.keyword || filters.region || filters.level || filters.tier))
 const targetCount = computed(() => (data.value.targetIds || []).length)
 const targetSet = computed(() => new Set(data.value.targetIds || []))
@@ -87,17 +117,20 @@ function clearFilters() {
 }
 
 function historyValues(s) {
-  return (s.history || []).map((h) => h.score)
+  const h = s.history || []
+  if (h.length) return h.map((x) => x.score)
+  return scoreSeries(s).map((x) => x.score)
 }
 
 function trendDelta(s) {
+  if (s.prevScore != null && s.latestScore != null) return s.latestScore - s.prevScore
   const h = s.history || []
   if (h.length < 2) return 0
   return h[h.length - 1].score - h[h.length - 2].score
 }
 
 function singleLineText(s) {
-  const sl = s.singleLines2026
+  const sl = latestSingleLines(s)
   if (!sl) return '—'
   return `${sl.politics} / ${sl.english} / ${sl.math} / ${sl.major}`
 }
@@ -185,7 +218,7 @@ onBeforeUnmount(() => {
       <div>
         <div class="kicker">22408 SCHOOL DATABASE · 择校</div>
         <h1>院校库</h1>
-        <p class="lead">只收录 <b>22408</b>（101 政治 + 204 英语二 + 302 数学二 + 408）组合的院校，共 <b>82 所</b>；点击任意院校，居中查看该校实景照片、学校特色与 2024—2026 复试线趋势。</p>
+        <p class="lead">只收录 <b>22408</b>（101 政治 + 204 英语二 + 302 数学二 + 408）组合的院校，共 <b>{{ data.total || 82 }} 所</b>；点击任意院校，居中查看该校实景照片、学校特色与近三年复试线趋势。</p>
       </div>
       <div class="school-stats">
         <div class="sstat"><b class="display">{{ stats.total || data.total || '—' }}</b><span>所 22408 院校</span></div>
@@ -205,8 +238,8 @@ onBeforeUnmount(() => {
         <div class="filter-right">
           <select v-model="filters.sort" class="select sort-select" @change="load">
             <option value="default">默认排序：精选优先</option>
-            <option value="score_desc">2026 平均复试线从高到低</option>
-            <option value="score_asc">2026 平均复试线从低到高</option>
+            <option value="score_desc">{{ latestYear }} 平均复试线从高到低</option>
+            <option value="score_asc">{{ latestYear }} 平均复试线从低到高</option>
             <option value="name">按院校名称</option>
           </select>
           <div class="view-toggle">
@@ -253,7 +286,7 @@ onBeforeUnmount(() => {
         <span v-if="hasFilter" class="result-filter">已应用筛选</span>
         <button v-if="hasFilter" class="btn btn-ghost btn-sm" @click="clearFilters"><X :size="13" /> 清空筛选</button>
       </div>
-      <div class="result-note">划线口径：2026 年 22408 平均复试线 · 2026 国家线 A 区 {{ meta.nationalLine2026?.A?.total || 264 }} 分 · B 区 {{ meta.nationalLine2026?.B?.total || 254 }} 分</div>
+      <div class="result-note">划线口径：{{ latestYear }} 年 22408 平均复试线 · {{ latestYear }} 国家线 A 区 {{ meta.nationalLine?.A?.total || meta.nationalLine2026?.A?.total || 264 }} 分 · B 区 {{ meta.nationalLine?.B?.total || meta.nationalLine2026?.B?.total || 254 }} 分</div>
     </div>
 
     <!-- Loading -->
@@ -304,22 +337,22 @@ onBeforeUnmount(() => {
 
           <div class="sc-score-row">
             <div class="sc-score">
-              <span class="sc-score-num display">{{ s.score2026 }}</span>
+              <span class="sc-score-num display">{{ schoolLatestScore(s) }}</span>
               <div class="sc-score-label">
-                <span>2026 平均复试线</span>
+                <span>{{ schoolYear(s) }} 平均复试线</span>
                 <small :class="trendDelta(s) > 0 ? 'up' : trendDelta(s) < 0 ? 'down' : ''">
-                  <TrendingUp :size="11" /> 较 2025 {{ trendDelta(s) > 0 ? '+' : '' }}{{ trendDelta(s) }} 分 · 均值 {{ s.avgScore3y || '—' }}
+                  <TrendingUp :size="11" /> 较 {{ schoolYear(s) - 1 }} {{ trendDelta(s) > 0 ? '+' : '' }}{{ trendDelta(s) }} 分 · 均值 {{ s.avgScore3y || '—' }}
                 </small>
               </div>
             </div>
             <div class="sc-spark">
               <Sparkline :values="historyValues(s)" :color="tierClass(s.tier).includes('primary') ? '#C9502C' : '#2E6B57'" />
-              <span class="latin">2024 → 2026</span>
+              <span class="latin">{{ scoreRangeLabel(s) }}</span>
             </div>
           </div>
 
           <div class="sc-years">
-            <div v-for="h in s.history || []" :key="h.year">
+            <div v-for="h in scoreSeries(s)" :key="h.year">
               <span>{{ h.year }}</span>
               <b class="latin">{{ h.score }}</b>
             </div>
@@ -343,7 +376,7 @@ onBeforeUnmount(() => {
       <table class="school-table">
         <thead>
           <tr>
-            <th>院校</th><th>地区</th><th>层次</th><th>定位</th><th>2024 平均线</th><th>2025 平均线</th><th>2026 平均线</th><th>三年均值</th><th>2026 单科线</th><th>招生</th><th></th>
+            <th>院校</th><th>地区</th><th>层次</th><th>定位</th><th v-for="y in scoreYears" :key="y">{{ y }} 平均线</th><th>三年均值</th><th>{{ latestYear }} 单科线</th><th>招生</th><th></th>
           </tr>
         </thead>
         <tbody>
@@ -355,9 +388,10 @@ onBeforeUnmount(() => {
             <td class="nowrap">{{ s.province }} · {{ s.city }}</td>
             <td><span class="badge" :class="LEVEL_BADGE[s.level]?.cls">{{ s.level }}</span></td>
             <td><span class="badge" :class="tierClass(s.tier)">{{ s.tier }}</span></td>
-            <td class="latin nowrap">{{ s.score2024 }}</td>
-            <td class="latin nowrap">{{ s.score2025 }}</td>
-            <td><b class="t-score display">{{ s.score2026 }}</b></td>
+            <td v-for="y in scoreYears" :key="y" class="latin nowrap">
+              <b v-if="y === schoolYear(s)" class="t-score display">{{ scoreFor(s, y) }}</b>
+              <template v-else>{{ scoreFor(s, y) }}</template>
+            </td>
             <td><span class="tag solid-primary">{{ s.avgScore3y }} 分</span></td>
             <td class="latin nowrap">{{ singleLineText(s) }}</td>
             <td class="latin nowrap">{{ s.enrollment }} 人</td>
@@ -400,7 +434,7 @@ onBeforeUnmount(() => {
                 <div class="sm-hero-info">
                   <div class="sm-hero-kicker">{{ selected.province }} · {{ selected.city }} · {{ selected.college }}</div>
                   <h2>{{ selected.name }}</h2>
-                  <div class="sm-hero-sub">{{ selected.program }} · 2026 招生约 {{ selected.enrollment }} 人</div>
+                  <div class="sm-hero-sub">{{ selected.program }} · {{ schoolYear(selected) }} 招生约 {{ selected.enrollment }} 人</div>
                 </div>
                 <div v-if="selected.photoSource" class="sm-photo-credit">校园实景 · {{ selected.photoSource }}</div>
               </div>
@@ -409,9 +443,9 @@ onBeforeUnmount(() => {
                 <div class="sm-grid">
                   <div class="d-score-card sm-span">
                     <div class="d-score-main">
-                      <span class="d-score-kicker">2026 年 22408 平均复试线</span>
-                      <div class="d-score-num"><span class="display">{{ selected.score2026 }}</span><small>分</small></div>
-                      <span class="d-score-prog">近三年（2024—2026）均值 {{ selected.avgScore3y }} 分 · 建议目标分 {{ selected.avgScore3y + 12 }}+ 分</span>
+                      <span class="d-score-kicker">{{ schoolYear(selected) }} 年 22408 平均复试线</span>
+                      <div class="d-score-num"><span class="display">{{ schoolLatestScore(selected) }}</span><small>分</small></div>
+                      <span class="d-score-prog">近三年（{{ scoreRangeLabel(selected) }}）均值 {{ selected.avgScore3y }} 分 · 建议目标分 {{ selected.avgScore3y + 12 }}+ 分</span>
                     </div>
                     <div class="d-score-side">
                       <div class="d-suggest">
@@ -428,7 +462,7 @@ onBeforeUnmount(() => {
                   <section class="sm-block">
                     <div class="row-between">
                       <h3 class="d-title">近三年 22408 平均复试线</h3>
-                      <span class="small muted">2024 — 2026</span>
+                      <span class="small muted">{{ scoreRangeLabel(selected) }}</span>
                     </div>
                     <div class="d-chart">
                       <LineChart :data="(selected.history || []).map(h => ({ label: String(h.year), value: h.score }))" :color="selected.tier === '冲刺' ? '#C9502C' : '#2E6B57'" :height="190" />
@@ -444,10 +478,10 @@ onBeforeUnmount(() => {
                   <section class="sm-block">
                     <h3 class="d-title">单科线与招生信息</h3>
                     <div class="d-lines">
-                      <div><span>政治</span><b class="latin">{{ selected.singleLines2026?.politics }}</b></div>
-                      <div><span>英语二</span><b class="latin">{{ selected.singleLines2026?.english }}</b></div>
-                      <div><span>数学二</span><b class="latin">{{ selected.singleLines2026?.math }}</b></div>
-                      <div><span>408</span><b class="latin">{{ selected.singleLines2026?.major }}</b></div>
+                      <div><span>政治</span><b class="latin">{{ latestSingleLines(selected)?.politics }}</b></div>
+                      <div><span>英语二</span><b class="latin">{{ latestSingleLines(selected)?.english }}</b></div>
+                      <div><span>数学二</span><b class="latin">{{ latestSingleLines(selected)?.math }}</b></div>
+                      <div><span>408</span><b class="latin">{{ latestSingleLines(selected)?.major }}</b></div>
                     </div>
                     <div class="d-facts">
                       <div><span>初试科目</span><b>22408</b></div>
