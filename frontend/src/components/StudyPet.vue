@@ -1459,7 +1459,7 @@ function onVisibilityChange() {
 }
 
 function onIdleTick() {
-  if (hidden.value || chatOpen.value || sending.value || dragging.value || menuOpen.value) return
+  if (hidden.value || chatOpen.value || sending.value || dragging.value || menuOpen.value || activeAction.value) return
   if (fling.active || activeAction.value) return
   if (document.visibilityState === 'hidden' || bubble.value) return
   if (Math.random() < 0.3) return
@@ -1531,7 +1531,17 @@ onMounted(() => {
   }, 17000)
 
   window.setTimeout(() => {
-    if (hidden.value) return
+    // 用户已经触发动作、打开菜单或开始对话时不再用开场白覆盖当前气泡
+    if (
+      hidden.value ||
+      activeAction.value ||
+      menuOpen.value ||
+      chatOpen.value ||
+      sending.value ||
+      dragging.value ||
+      fling.active
+    )
+      return
     let greeted = false
     try {
       greeted = sessionStorage.getItem(GREET_KEY) === '1'
