@@ -111,7 +111,7 @@ jobs:
       REDIS_URL: redis://127.0.0.1:6379/0
       REDIS_HOST: 127.0.0.1
       REDIS_PORT: "6379"
-      JAVA_BASE_URL: http://127.0.0.1:8080
+      JAVA_BASE_URL: http://127.0.0.1:8000
       AI_SERVICE_URL: http://127.0.0.1:8001
       INTERNAL_API_KEY: ci-internal-key-e2e-0123456789
       JWT_SECRET: ci-jwt-secret-for-e2e-only-0123456789abcdef
@@ -171,6 +171,13 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8000/api/health | tee /dev/stderr | grep -q '"java":true'
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8001/healthz >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8001/healthz >/dev/null
           cd frontend
           npx playwright test
 
