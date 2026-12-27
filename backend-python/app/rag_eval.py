@@ -26,6 +26,26 @@ DEFAULT_CASES: list[dict[str, Any]] = [
     {"query": "英语阅读 主旨题 干扰项", "subject": "english", "expectTypes": ["knowledge", "video", "question"], "keywords": ["阅读", "主旨", "干扰"]},
     {"query": "栈和队列的区别", "subject": "408", "expectTypes": ["knowledge", "video", "question"], "keywords": ["栈", "队列"]},
     {"query": "数据库索引 B+ 树", "subject": "408", "expectTypes": ["knowledge", "video", "question"], "keywords": ["索引", "B+"]},
+    {"query": "指令流水线 数据冒险 控制冒险 转发", "subject": "408", "expectTypes": ["knowledge", "video", "question"], "keywords": ["流水线", "冒险"]},
+    {"query": "子网划分 CIDR 子网掩码 主机数", "subject": "408", "expectTypes": ["knowledge", "video", "question"], "keywords": ["子网", "CIDR", "掩码"]},
+    {"query": "图的最短路径 Dijkstra 拓扑排序", "subject": "408", "expectTypes": ["knowledge", "video", "question"], "keywords": ["最短路径", "拓扑排序", "Dijkstra"]},
+    {"query": "进程和线程的区别 地址空间 调度", "subject": "408", "expectTypes": ["knowledge", "video", "question"], "keywords": ["进程", "线程"]},
+    {"query": "TCP 三次握手 四次挥手 TIME_WAIT", "subject": "408", "expectTypes": ["knowledge", "video", "question"], "keywords": ["三次握手", "四次挥手", "TIME_WAIT"]},
+    {"query": "死锁 银行家算法 安全序列 资源分配", "subject": "408", "expectTypes": ["knowledge", "video", "question"], "keywords": ["死锁", "银行家", "安全序列"]},
+    {"query": "Redis 缓存穿透 击穿 雪崩 持久化", "subject": "408", "expectTypes": ["knowledge", "video", "question"], "keywords": ["Redis", "缓存", "穿透"]},
+    {"query": "Cache 写回 写直达 脏位 标记位", "subject": "408", "expectTypes": ["knowledge", "video", "question"], "keywords": ["Cache", "写回", "映射"]},
+    {"query": "极限计算 等价无穷小 洛必达 泰勒", "subject": "math", "expectTypes": ["knowledge", "video", "question"], "keywords": ["极限", "等价无穷小", "泰勒"]},
+    {"query": "极限计算常用方法 夹逼 单调有界 等价代换", "subject": "math", "expectTypes": ["knowledge", "video", "question"], "keywords": ["极限", "夹逼", "泰勒"]},
+    {"query": "特征值 相似对角化 实对称矩阵", "subject": "math", "expectTypes": ["knowledge", "video", "question"], "keywords": ["特征值", "对角化", "实对称"]},
+    {"query": "二重积分 交换积分次序 极坐标", "subject": "math", "expectTypes": ["knowledge", "video", "question"], "keywords": ["二重积分", "积分次序", "极坐标"]},
+    {"query": "长难句 找主干 切从句 非谓语", "subject": "english", "expectTypes": ["knowledge", "video", "question"], "keywords": ["长难句", "主干", "从句"]},
+    {"query": "英语小作文 三段式 建议信 功能句", "subject": "english", "expectTypes": ["knowledge", "video", "question"], "keywords": ["小作文", "三段式", "建议信"]},
+    {"query": "英语阅读 细节题 同义替换 干扰项", "subject": "english", "expectTypes": ["knowledge", "video", "question"], "keywords": ["阅读", "细节", "同义替换"]},
+    {"query": "矛盾普遍性 特殊性 具体问题具体分析", "subject": "politics", "expectTypes": ["knowledge", "video", "question"], "keywords": ["矛盾", "普遍性", "特殊性"]},
+    {"query": "剩余价值 资本有机构成 可变资本", "subject": "politics", "expectTypes": ["knowledge", "video", "question"], "keywords": ["剩余价值", "有机构成"]},
+    {"query": "新质生产力 中国式现代化 高质量发展", "subject": "politics", "expectTypes": ["knowledge", "video", "question"], "keywords": ["新质生产力", "中国式现代化"]},
+    {"query": "史纲 1840 1949 时间轴 遵义会议", "subject": "politics", "expectTypes": ["knowledge", "video", "question"], "keywords": ["史纲", "1840", "时间轴", "遵义会议"]},
+    {"query": "量变 质变 内因 外因 辩证法", "subject": "politics", "expectTypes": ["knowledge", "video", "question"], "keywords": ["量变", "质变", "矛盾"]},
 ]
 
 
@@ -126,6 +146,7 @@ def to_markdown(report: dict) -> str:
             f"| {i} | {row['query']} | {row.get('subject', '')} | {'✅' if row['hit'] else '❌'} | "
             f"{row['rank'] or '—'} | {row['latencyMs']} | {row['topType']} | {title} |"
         )
+    lines += ["", "> 注：第 1 条查询包含 RAG 索引首次构建耗时，其余为热检索延迟。"]
     return "\n".join(lines) + "\n"
 
 

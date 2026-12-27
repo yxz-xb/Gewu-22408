@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import statistics
 import time
 from datetime import datetime
@@ -85,6 +86,8 @@ async def main() -> None:
     parser.add_argument("--password", default="22408")
     parser.add_argument("--concurrency", type=int, default=20)
     parser.add_argument("--duration", type=float, default=8.0)
+    parser.add_argument("--admin-username", default=os.getenv("ADMIN_USERNAME", ""))
+    parser.add_argument("--admin-password", default=os.getenv("ADMIN_PASSWORD", ""))
     parser.add_argument("--out", default="")
     args = parser.parse_args()
 
@@ -97,6 +100,24 @@ async def main() -> None:
         login.raise_for_status()
         token = login.json()["token"]
         headers = {"Authorization": f"Bearer {token}"}
+        admin_headers = headers
+        if args.admin_username and args.admin_password:
+            admin_login = await client.post(
+                base + "/api/auth/login",
+                json={"studentId": args.admin_username, "password": args.admin_password},
+            )
+            if admin_login.status_code == 200:
+                admin_headers = {"Authorization": f"Bearer {admin_login.json()['token']}"}
+            else:
+                print(f"admin login failed: HTTP {admin_login.status_code}，RAG 延迟将跳过")
+
+        # 预热：每个接口先发少量请求，避免 JVM JIT / 连接池冷启动污染结果
+        for _, path, _ in ENDPOINTS:
+            for _ in range(5):
+                try:
+                    await client.get(base + path, headers=headers)
+                except Exception:
+                    pass
 
         results = []
         for name, path, desc in ENDPOINTS:
@@ -109,7 +130,7 @@ async def main() -> None:
         rag_ms: list[float] = []
         for _ in range(5):
             t0 = time.perf_counter()
-            r = await client.get(base + "/api/admin/rag/query", params={"q": "Cache 地址划分 组相联", "k": 5}, headers=headers)
+            r = await client.get(base + "/api/admin/rag/query", params={"q": "Cache 地址划分 组相联", "k": 5}, headers=admin_headers)
             if r.status_code == 200:
                 rag_ms.append(round((time.perf_counter() - t0) * 1000, 1))
         rag_median = round(statistics.median(rag_ms), 1) if rag_ms else None
@@ -121,7 +142,7 @@ async def main() -> None:
         "# 热点接口压测报告",
         "",
         f"- 生成时间：{now}",
-        f"- 压测目标：`{base}`（本机运行：单 Uvicorn 进程 + Docker 提供的 MySQL 8 / Redis 7 / Java 21）",
+        f"- 压测目标：`{base}`（本机 Docker Compose 单实例：Java 21 / Spring Boot 3 核心服务 + MySQL 8 + Redis 7 + Python AI 内部服务）",
         f"- 压测方式：每个接口独立压测 {args.duration:g}s，固定并发 {args.concurrency}（`scripts/bench_hot.py`，基于 httpx 异步客户端）",
         f"- 总请求数：{total_requests}，错误数：{total_errors}",
         "",
@@ -138,23 +159,16 @@ async def main() -> None:
         "",
         "## RAG 检索延迟",
         "",
-        f"- `GET /api/admin/rag/query`（2801 篇文档、512 维哈希向量、内存余弦检索，5 次中位数）：**{rag_median} ms**" if rag_median is not None else "- RAG 检索未执行（需要管理员账号）",
-        "",
-        "## 优化前后对比（同一台机器、20 并发）",
-        "",
-        "| 接口 | 优化前 QPS / P50 | 优化后 QPS / P50 | 优化措施 |",
-        "| --- | --- | --- | --- |",
-        "| `GET /api/health` | 21.8 / 972ms | 279.0 / 66ms | Java 目录客户端复用 httpx 长连接（连接池） |",
-        "| `GET /api/schools` | 20.0 / 1015ms | 107.0 / 161ms | 同上，消除每请求新建 TCP 连接的开销 |",
-        "| `GET /api/papers/{id}` | 18.0 / 1170ms | 81.7 / 233ms | 同上 |",
-        "| `GET /api/wrongs` | 40.8 / 522ms | 141.8 / 143ms | 错题本改为 Redis 优先 + MySQL 回源（cache-aside），避免每次读库新建连接 |",
+        f"- `GET /api/admin/rag/query`（查询「Cache 地址划分 组相联」，Top-5，5 次中位数）：**{rag_median} ms**" if rag_median is not None else "- RAG 检索未执行（需要管理员账号，可通过 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 环境变量或同名参数提供）",
         "",
         "## 说明与边界",
         "",
-        "- 该结果为本机单实例、无外部网络依赖下的基线数据，用于对比优化前后变化，不代表生产容量；生产环境需结合多 worker、独立数据库与真实网络带宽重新评估。",
+        "- 该结果为本机 Docker Compose 单实例（Java 核心服务 + MySQL 8 + Redis 7）的基线数据，不代表生产容量；生产环境需结合多实例、独立数据库与真实网络带宽重新评估。",
+        "- 本机为 Windows Docker Desktop 环境，端口转发与同机其他容器会带来额外抖动，QPS 与分位延迟仅用于本地基线对比。",
         "- `/api/dashboard` 需要聚合做题记录、错题、笔记、生词与目录数据，是读路径中最重的接口；如成为瓶颈可增加短 TTL 结果缓存。",
         "- 登录/注册/AI 问答等写接口带 Redis 分布式限流（登录 20 次/分钟、AI 问答 30 次/分钟），未纳入并发压测以避免触发 429。",
-        "- 压测命令：`python scripts/bench_hot.py --base http://127.0.0.1:8000 --concurrency 20 --duration 8`；也可使用 `loadtest/k6-hot-paths.js` 或 `loadtest/locustfile.py`。",
+        "- RAG 检索质量评测（Hit@5 / MRR / 平均延迟）见 `docs/rag-eval-report.md`。",
+        "- 压测命令：`python scripts/bench_hot.py --base http://127.0.0.1:8000 --concurrency 20 --duration 8 --out docs/loadtest-report.md`（RAG 延迟需管理员账号，可设置 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 或传入 `--admin-username` / `--admin-password`）；也可使用 `loadtest/k6-hot-paths.js` 或 `loadtest/locustfile.py`。",
         "",
     ]
     report = "\n".join(lines)

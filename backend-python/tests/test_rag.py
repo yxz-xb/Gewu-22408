@@ -12,6 +12,19 @@ sys.path.insert(0, str(ROOT))
 from app import rag  # noqa: E402
 
 
+class EvalCaseTests(unittest.TestCase):
+    def test_default_eval_cases_cover_all_subjects(self):
+        from app import rag_eval
+
+        cases = rag_eval.DEFAULT_CASES
+        self.assertGreaterEqual(len(cases), 30)
+        self.assertEqual({c["subject"] for c in cases}, {"408", "math", "english", "politics"})
+        for case in cases:
+            self.assertTrue(case["query"])
+            self.assertTrue(case["keywords"])
+            self.assertTrue(case["expectTypes"])
+
+
 class EmbedTests(unittest.TestCase):
     def test_embed_deterministic_and_normalized(self):
         v1 = rag.embed("栈和队列的区别")
