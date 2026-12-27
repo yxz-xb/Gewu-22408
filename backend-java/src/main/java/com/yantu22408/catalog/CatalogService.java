@@ -140,22 +140,31 @@ public class CatalogService {
         return meta;
     }
 
-    /** 按 meta.years 动态计算院校最新年份/最新复试线/近三年均值，保证新一年数据无需改前端即可展示。 */
+    /** 按 meta.years 与院校自身 score{年份} 字段动态计算最新年份/最新复试线/近三年均值与历史趋势。 */
     private ObjectNode decorateSchool(ObjectNode s) {
         JsonNode meta = catalogSync.activeRoot("schools").path("meta");
-        List<Integer> years = new ArrayList<>();
+        java.util.TreeSet<Integer> yearSet = new java.util.TreeSet<>();
         JsonNode metaYears = meta.path("years");
         if (metaYears.isArray()) {
             for (JsonNode y : metaYears) {
                 int year = y.asInt(0);
-                if (year > 0 && s.has("score" + year)) years.add(year);
+                if (year > 0 && s.has("score" + year)) yearSet.add(year);
             }
         }
-        if (years.isEmpty()) {
-            for (int y = 2024; y <= 2026; y++) if (s.has("score" + y)) years.add(y);
+        // 即使发布方忘记更新 meta.years，只要院校数据里出现 score2027 等新字段也能识别最新年份
+        java.util.Iterator<String> fieldNames = s.fieldNames();
+        while (fieldNames.hasNext()) {
+            String field = fieldNames.next();
+            if (field.matches("score\\d{4}") && s.path(field).isNumber()) {
+                int year = Integer.parseInt(field.substring(5));
+                if (year >= 2000 && year <= 2100) yearSet.add(year);
+            }
         }
-        if (years.isEmpty()) return s;
-        years.sort(Integer::compareTo);
+        if (yearSet.isEmpty()) {
+            for (int y = 2024; y <= 2026; y++) if (s.has("score" + y)) yearSet.add(y);
+        }
+        if (yearSet.isEmpty()) return s;
+        List<Integer> years = new ArrayList<>(yearSet);
         int latestYear = years.get(years.size() - 1);
         int prevYear = years.size() >= 2 ? years.get(years.size() - 2) : latestYear - 1;
         int from = Math.max(0, years.size() - 3);
@@ -169,7 +178,7 @@ public class CatalogService {
             row.put("score", score);
             if (y >= last3.get(0)) sum += score;
         }
-        double avg = Math.round((double) sum / last3.size() * 10.0) / 10.0;
+        int avg = (int) Math.round((double) sum / last3.size());
         s.put("latestYear", latestYear);
         s.put("latestScore", JsonUtil.intOf(s, "score" + latestYear, 0));
         s.put("prevYear", prevYear);
@@ -182,6 +191,33 @@ public class CatalogService {
             s.set("singleLinesLatest", singleLines.deepCopy());
             s.put("singleLinesYear", latestYear);
         }
+        // 重建近三年历史趋势，避免新一年分数线更新后图表仍停留在旧年份
+        JsonNode oldHistory = s.path("history");
+        ArrayNode history = JsonUtil.arr();
+        for (int y : last3) {
+            ObjectNode row = null;
+            if (oldHistory.isArray()) {
+                for (JsonNode h : oldHistory) {
+                    if (h.isObject() && h.path("year").asInt(0) == y) {
+                        row = ((ObjectNode) h).deepCopy();
+                        break;
+                    }
+                }
+            }
+            if (row == null) {
+                row = JsonUtil.obj();
+                ObjectNode lines = JsonUtil.objOf(s, "singleLines" + y);
+                if (lines == null) lines = singleLines;
+                row.put("politics", lines != null ? lines.path("politics").asInt(0) : 0);
+                row.put("english", lines != null ? lines.path("english").asInt(0) : 0);
+                row.put("math", lines != null ? lines.path("math").asInt(0) : 0);
+                row.put("major", lines != null ? lines.path("major").asInt(0) : 0);
+            }
+            row.put("year", y);
+            row.put("score", JsonUtil.intOf(s, "score" + y, 0));
+            history.add(row);
+        }
+        s.set("history", history);
         return s;
     }
 

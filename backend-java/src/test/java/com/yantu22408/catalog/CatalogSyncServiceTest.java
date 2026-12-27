@@ -57,7 +57,9 @@ class CatalogSyncServiceTest {
                 t.put("id", "ds");
                 t.put("name", "数据结构路线");
                 t.put("subject", "408");
-                t.putArray("stages");
+                ObjectNode st = t.putArray("stages").addObject();
+                st.put("id", "stage-1");
+                st.put("name", "基础阶段");
             }
             case "videos" -> {
                 ObjectNode v = root.putArray("videos").addObject();
@@ -129,6 +131,18 @@ class CatalogSyncServiceTest {
         ObjectNode papers = feed("papers", 2027, "2027-01-10");
         ((ObjectNode) papers.path("papers").get(0)).putArray("questions");
         assertThrows(IllegalArgumentException.class, () -> CatalogSyncService.validateFeed("papers", papers, 500));
+
+        ObjectNode badQuestion = feed("papers", 2027, "2027-01-10");
+        ((ObjectNode) badQuestion.path("papers").get(0).path("questions").get(0)).put("stem", "");
+        assertThrows(IllegalArgumentException.class, () -> CatalogSyncService.validateFeed("papers", badQuestion, 500));
+
+        ObjectNode missingScore = feed("schools", 2027, "2027-01-10");
+        ((ObjectNode) missingScore.path("schools").get(0)).remove("score2027");
+        assertThrows(IllegalArgumentException.class, () -> CatalogSyncService.validateFeed("schools", missingScore, 500));
+
+        ObjectNode noStages = feed("routes", 2027, "2027-01-10");
+        ((ObjectNode) noStages.path("tracks").get(0)).putArray("stages");
+        assertThrows(IllegalArgumentException.class, () -> CatalogSyncService.validateFeed("routes", noStages, 500));
 
         assertThrows(IllegalArgumentException.class, () -> CatalogSyncService.validateFeed("unknown", validSchools, 500));
         assertThrows(IllegalArgumentException.class, () -> CatalogSyncService.validateFeed("schools", validSchools, 0));

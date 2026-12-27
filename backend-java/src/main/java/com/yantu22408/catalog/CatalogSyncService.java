@@ -60,6 +60,7 @@ public class CatalogSyncService {
         return t;
     });
     private final AtomicBoolean syncingAll = new AtomicBoolean(false);
+    private final Map<String, AtomicBoolean> kindLocks = new ConcurrentHashMap<>();
     private final Map<String, ObjectNode> snapshots = new ConcurrentHashMap<>();
     private final Set<String> loadedKinds = ConcurrentHashMap.newKeySet();
     private final Map<String, String> lastCheckAt = new ConcurrentHashMap<>();
@@ -211,8 +212,44 @@ public class CatalogSyncService {
         ObjectNode cleanMeta = ((ObjectNode) meta).deepCopy();
         cleanMeta.put("year", year);
         switch (kind) {
-            case "schools" -> root.set("schools", validateItems(raw.path("schools"), "schools", maxItems, List.of("id", "name")));
-            case "routes" -> root.set("tracks", validateItems(raw.path("tracks"), "tracks", maxItems, List.of("id", "name", "subject")));
+            case "schools" -> {
+                ArrayNode cleanSchools = validateItems(raw.path("schools"), "schools", maxItems, List.of("id", "name"));
+                Set<Integer> requiredYears = new java.util.TreeSet<>();
+                requiredYears.add(year);
+                JsonNode feedYears = cleanMeta.path("years");
+                if (feedYears.isArray()) {
+                    for (JsonNode y : feedYears) {
+                        int yr = y.asInt(0);
+                        if (yr < 2000 || yr > 2100) throw new IllegalArgumentException("meta.years 中存在无效年份");
+                        requiredYears.add(yr);
+                    }
+                }
+                for (JsonNode s : cleanSchools) {
+                    String sid = s.path("id").asText();
+                    for (int yr : requiredYears) {
+                        JsonNode score = s.path("score" + yr);
+                        if (!score.isNumber() || score.asInt() < 0 || score.asInt() > 500) {
+                            throw new IllegalArgumentException("院校 " + sid + " 缺少有效的 score" + yr);
+                        }
+                    }
+                }
+                root.set("schools", cleanSchools);
+            }
+            case "routes" -> {
+                ArrayNode cleanTracks = validateItems(raw.path("tracks"), "tracks", maxItems, List.of("id", "name", "subject"));
+                for (JsonNode t : cleanTracks) {
+                    JsonNode stages = t.path("stages");
+                    if (!stages.isArray() || stages.isEmpty()) {
+                        throw new IllegalArgumentException("路线 " + t.path("id").asText() + " 缺少 stages");
+                    }
+                    for (JsonNode stage : stages) {
+                        if (!stage.isObject() || stage.path("id").asText("").trim().isEmpty()) {
+                            throw new IllegalArgumentException("路线 " + t.path("id").asText() + " 的 stage 缺少 id");
+                        }
+                    }
+                }
+                root.set("tracks", cleanTracks);
+            }
             case "videos" -> {
                 root.set("videos", validateItems(raw.path("videos"), "videos", maxItems, List.of("id", "title", "subject")));
                 JsonNode courses = meta.path("biliCourses");
@@ -248,6 +285,11 @@ public class CatalogSyncService {
                     if (py < 2000 || py > 2100) throw new IllegalArgumentException("试卷 " + id + " 的 year 无效");
                     if (!p.path("questions").isArray() || p.path("questions").isEmpty()) {
                         throw new IllegalArgumentException("试卷 " + id + " 缺少题目");
+                    }
+                    for (JsonNode q : p.path("questions")) {
+                        if (!q.isObject() || q.path("id").asText("").trim().isEmpty() || q.path("stem").asText("").trim().isEmpty()) {
+                            throw new IllegalArgumentException("试卷 " + id + " 存在缺少 id / stem 的题目");
+                        }
                     }
                     if (!ids.add(id)) throw new IllegalArgumentException("试卷 id 重复: " + id);
                     cleanPapers.add(p.deepCopy());
@@ -286,6 +328,14 @@ public class CatalogSyncService {
             out.put("updated", false);
             out.put("result", "disabled");
             out.put("message", "未配置 " + kind + " 的远端 Feed，继续使用当前内容");
+            fillKindStatus(out, kind);
+            return out;
+        }
+        AtomicBoolean kindLock = kindLocks.computeIfAbsent(kind, k -> new AtomicBoolean(false));
+        if (!kindLock.compareAndSet(false, true)) {
+            out.put("updated", false);
+            out.put("result", "busy");
+            out.put("message", "该内容库正在同步中，请稍后重试");
             fillKindStatus(out, kind);
             return out;
         }
@@ -368,6 +418,8 @@ public class CatalogSyncService {
             out.put("message", "检查更新失败：" + lastError.get(kind));
             fillKindStatus(out, kind);
             return out;
+        } finally {
+            kindLock.set(false);
         }
     }
 
@@ -414,7 +466,8 @@ public class CatalogSyncService {
 
     public ObjectNode status() {
         ObjectNode out = JsonUtil.obj();
-        out.put("enabled", props.isCatalogSyncEnabled());
+        boolean anyFeed = KINDS.stream().anyMatch(k -> !feedUrl(k).isEmpty());
+        out.put("enabled", props.isCatalogSyncEnabled() && anyFeed);
         out.put("intervalMs", props.getCatalogSyncIntervalMs());
         ObjectNode kinds = out.putObject("kinds");
         for (String kind : KINDS) {
