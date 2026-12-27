@@ -31,7 +31,7 @@ curl -s http://localhost:8000/api/health
 | `mysql` | `22408-mysql` | `127.0.0.1:23306 -> 3306` | 账号与学习数据持久化 |
 | `redis` | `22408-redis` | `127.0.0.1:6379 -> 6379` | 缓存、限流、补偿队列、AI 会话 |
 
-Java 镜像基于 `eclipse-temurin:21-jre-alpine`，打包宿主机构建好的 `backend-java/target/catalog-service-1.0.0.jar` 与 `frontend/dist` 到 `/app/frontend-dist`；Python 镜像安装 `backend-python/requirements.txt` 并运行 `uvicorn app.ai_main:app`（8001）。
+Java 镜像采用多阶段构建：`node:22-alpine` 阶段执行 `npm ci && npm run build` 生成前端产物，`eclipse-temurin:21-jre-alpine` 运行阶段打包宿主机预构建的 `backend-java/target/catalog-service-1.0.0.jar` 与前端构建产物到 `/app/frontend-dist`；Python 镜像安装 `backend-python/requirements.txt` 并运行 `uvicorn app.ai_main:app`（8001）。
 
 ## 数据库迁移
 
@@ -86,7 +86,7 @@ bash scripts/backup.sh
 ## 测试与 CI
 
 ```bash
-# Java 单测
+# Java 单测（设置 MYSQL_HOST / REDIS_HOST 时会同时执行真实 MySQL/Redis 集成测试，否则自动跳过）
 cd backend-java && mvn -q -B test
 # Python AI 单测
 cd backend-python && python -m unittest discover -s tests -v
@@ -96,7 +96,7 @@ cd frontend && npm test && npm run typecheck && npm run lint && npm run format:c
 cd frontend && npx playwright test
 ```
 
-CI 作业：`frontend`、`python-tests`、`java-build`、`validate-data`、`e2e`。E2E 在 CI 中启动独立 Redis、Python AI（8001）与 Java（8000，使用 `ADMIN_USERNAME=e2e_admin` 引导管理员），由 Playwright 覆盖学习闭环、AI 流式问答与 RAG 来源、RBAC 管理后台。
+CI 作业：`frontend`、`python-tests`、`java-build`、`validate-data`、`e2e`。`java-build` 通过 MySQL 8 与 Redis 7 service 提供真实依赖，自动执行 `MysqlPersistenceTest`（建表、用户/文档读写、写穿与 outbox 补偿、缓存回源）；本地未设置 `MYSQL_HOST` 时该集成测试自动跳过。E2E 在 CI 中启动独立 Redis、Python AI（8001）与 Java（8000，使用 `ADMIN_USERNAME=e2e_admin` 引导管理员），由 Playwright 覆盖学习闭环、AI 流式问答与 RAG 来源、RBAC 管理后台。
 
 ## MySQL 故障与补偿同步
 
@@ -108,8 +108,8 @@ CI 作业：`frontend`、`python-tests`、`java-build`、`validate-data`、`e2e`
 ## 压测
 
 ```bash
-# 本地基准（输出 QPS / P50 / P95 / P99，写入 docs/loadtest-report.md）
-python scripts/bench_hot.py
+# 本地基准（输出 QPS / P50 / P95 / P99，写入 docs/loadtest-report.md；RAG 延迟需管理员账号）
+ADMIN_USERNAME=... ADMIN_PASSWORD=... python scripts/bench_hot.py --base http://127.0.0.1:8000 --out docs/loadtest-report.md
 # k6 / Locust 脚本见 loadtest/
 ```
 
@@ -117,7 +117,7 @@ python scripts/bench_hot.py
 
 ```bash
 git pull
-docker compose build java python frontend 2>/dev/null || docker compose build
+docker compose build java python
 docker compose up -d
 ```
 

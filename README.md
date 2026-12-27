@@ -10,9 +10,9 @@
 - **学习路线**：7 条科目路线（数据结构 / 计组 / 操作系统 / 计网 / 高数 / 英语 / 政治），节点进度与学习计划。
 - **视频精讲**：20 节精选精讲 + 11 门 B 站原课分 P 讲次，图文脚本、B 站播放与课后练习，答题自动收录错题。
 - **真题精编**：71 套历年真题（政治 / 英语二 / 数学二 / 408），单题 / 套卷练习、服务端判分、AI 错因分析、微课脚本与套卷报告。
-- **错题本**：自动收录、按科目 / 难度 / 题型 / 掌握度筛选，独立重做计时与掌握度更新。
-- **笔记 / 生词本**：Markdown 笔记、搜索、来源关联；生词本三档掌握度、复习卡片、AI 查词。
-- **仪表盘**：连续学习天数、今日目标、周曲线、学科进度、薄弱点、推荐视频与每日计划。
+- **错题本**：自动收录、按科目 / 难度 / 题型 / 掌握度筛选，独立重做计时与掌握度更新，按 1—2—4—7—15—30 天间隔安排复习。
+- **笔记 / 生词本**：Markdown 笔记、搜索、来源关联；生词本三档掌握度、卡片复习、间隔复习调度与 AI 查词。
+- **仪表盘**：连续学习天数、今日目标、今日待复习提醒、周曲线、学科进度、薄弱点、推荐视频与每日计划。
 - **AI 助教**：SSE 流式问答、RAG 混合检索（向量 + 词法 + 重排）与可点击来源、会话历史、内容安全护栏、LLM 调用观测。
 - **管理后台**：RBAC 管理员登录、院校 / 分数线 / 题库 / 视频内容覆盖与重置、审计日志、用户角色管理、RAG 重建 / 评测、MySQL 补偿同步、Web Vitals 与指标面板。
 
@@ -69,7 +69,7 @@
 │   │   └── AppProps / JsonUtil / TimeUtil / JwtUtil / PasswordUtil ...
 │   ├── src/main/resources/data/      # 只读内容数据（schools/routes/videos/papers）
 │   ├── src/test/java/...             # 单元测试（PBKDF2 / JWT / 判分 / 补丁校验 / 数据加载）
-│   └── Dockerfile                    # 多阶段：前端构建 → Maven 构建 → JRE 运行
+│   └── Dockerfile                    # 多阶段：node 构建前端 → JRE 运行（打包宿主机预构建的 Java jar）
 ├── backend-python/                   # Python AI 服务（仅内部网络）
 │   ├── app/ai_main.py                # 入口：/internal/ai/* + SSE 流式问答
 │   ├── app/ai_engine.py              # 多模型路由（自定义 / 免费 / 本地教研引擎）与查词
@@ -77,7 +77,7 @@
 │   ├── app/ai_guard.py / ai_observability.py / knowledge.py / metrics.py
 │   ├── app/catalog.py                # Java 内部接口客户端
 │   ├── app/config.py / store.py / utils.py
-│   └── tests/                        # AI 服务单测（32 项）
+│   └── tests/                        # AI 服务单测（33 项）
 ├── frontend/                         # Vue 3 + TypeScript + Vite（构建产物由 Java 托管）
 ├── miniprogram/                      # 微信小程序
 ├── docs/                             # 架构 / API / 部署 / 安全 / 隐私 / 评测报告
@@ -246,7 +246,8 @@ Java 本地运行所需关键环境变量：`REDIS_HOST` / `REDIS_PORT` / `REDIS
 ### 运行测试
 
 ```bash
-# Java 核心服务单元测试（PBKDF2 兼容向量 / JWT / 判分 / 补丁校验 / 数据加载）
+# Java 核心服务单元测试（PBKDF2 兼容向量 / JWT / 判分 / 补丁校验 / 数据加载 / 间隔复习调度）
+# 设置 MYSQL_HOST / REDIS_HOST 时会额外执行真实 MySQL + Redis 集成测试（建表、文档读写、写穿与 outbox 补偿、缓存回源），否则自动跳过
 cd backend-java && mvn -q -B test
 
 # Python AI 服务单元测试（RAG / Embedding / 评测 / 观测 / 护栏 / 内部接口 / SSE）
@@ -261,12 +262,12 @@ cd frontend && npm test && npm run typecheck && npm run lint && npm run format:c
 cd frontend && npx playwright test
 ```
 
-CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）包含：`frontend`、`python-tests`、`java-build`、`validate-data`、`e2e`（独立 Redis + Python AI + Java 核心，真实启动后运行 Playwright）。
+CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）包含：`frontend`、`python-tests`、`java-build`（MySQL 8 + Redis 7 service，真实执行 `MysqlPersistenceTest`）、`validate-data`、`e2e`（独立 Redis + Python AI + Java 核心，真实启动后运行 Playwright）。
 
 ### RAG 评测
 
 - 管理后台「运营概览 → 运行 RAG 评测」或 `POST /api/admin/rag/eval`（代理 Python `POST /internal/ai/rag/eval`），输出 Hit@5 / MRR / 平均延迟并写入审计日志。
-- 离线评测：`cd backend-python && python -m app.rag_eval --k 5`（需要 Java 核心服务可用以提供内容目录）。
+- 离线评测：`cd backend-python && python -m app.rag_eval --k 5`（需要 Java 核心服务可用以提供内容目录），评测集覆盖 408 / 数学二 / 英语二 / 政治共 30 条查询，报告见 [docs/rag-eval-report.md](docs/rag-eval-report.md)。
 
 ### 备份
 
